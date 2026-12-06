@@ -48,7 +48,8 @@ section{padding-top:16px}
 .bar i{display:block;height:100%;background:var(--ink)}
 </style>
 <div class="wrap">
-<header><h1>棚卸しスキャン</h1><span class="note" id="dataNote"></span></header>
+<style>.live{font-size:12px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);color:var(--sub);white-space:nowrap}.live.on{background:var(--ok);border-color:var(--ok);color:#fff}.live[hidden]{display:none}</style>
+<header><h1>棚卸しスキャン</h1><span class="note" id="dataNote"></span><span class="live" id="live" hidden></span></header>
 <nav role="tablist">
 <button role="tab" data-v="count" aria-selected="true">数える</button>
 <button role="tab" data-v="data">品目データ</button>
@@ -148,6 +149,12 @@ td.r,th.r{text-align:right;white-space:nowrap}
 <div style="overflow-x:auto;margin-top:8px"><table id="resTbl"></table></div>
 <div class="lbl">担当者名（集計画面で誰の結果か分かるように）</div>
 <input id="who" placeholder="例：山田" autocomplete="name">
+<div class="box" style="margin-top:14px">
+<div class="lbl" style="margin-top:0">店長の画面とつなぐ（数えるたびに自動で届きます）</div>
+<div class="row" style="flex-wrap:nowrap"><input id="room" placeholder="店舗コード（6文字）" autocapitalize="characters" style="text-transform:uppercase"><button id="roomBtn" class="pri" style="flex:0 0 auto">つなぐ</button></div>
+<div class="row" style="margin-top:8px"><button id="roomQR">店長画面のQRを読む</button><button id="roomOff">つなぐのをやめる</button></div>
+<p class="note" id="roomNote" style="margin:8px 0 0"></p>
+</div>
 <div class="lbl">取り出す</div>
 <div class="row">
 <button class="pri" id="shareBtn">店長に送る（LINE・メールなど）</button>
@@ -170,9 +177,10 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=s=>String(s??'').replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/\s+/g,'').trim();
 const KEY='tana-v1';
-let S={items:[],counts:{},log:[],times:{},run:null,dept:'',plus1:false,sample:false,who:'',extra:[]};
+let S={items:[],counts:{},log:[],times:{},run:null,dept:'',plus1:false,sample:false,who:'',extra:[],room:'',dev:''};
 try{const v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&v.items)S=Object.assign(S,v)}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+if(!S.dev)S.dev=Math.random().toString(36).slice(2,10);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(window.__snap)window.__snap()};
 let byCode=new Map(),cur=null;
 const index=()=>{byCode=new Map();for(const it of S.items){if(it.code)byCode.set(norm(it.code),it);if(it.sku&&!byCode.has(norm(it.sku)))byCode.set(norm(it.sku),it)}};
 const depts=()=>[...new Set([...S.items.map(i=>i.dept||'（部門なし）'),...(S.extra||[])])];
@@ -209,7 +217,7 @@ const tick=()=>{$('#tm').textContent=fmt(elapsed(S.dept));$('#tmBtn').textConten
 setInterval(tick,1000);
 
 const say=(t,el='#msg')=>{$(el).textContent=t};
-const setCount=(it,q,how)=>{q=Math.max(0,Math.round(+q||0));const before=has(it.id)?S.counts[it.id]:null;S.counts[it.id]=q;
+const setCount=(it,q,how)=>{q=Math.max(0,Math.round(+q||0));const before=has(it.id)?S.counts[it.id]:null;S.counts[it.id]=q;pushItem(it);
  S.log.unshift({id:it.id,before,after:q,at:Date.now(),how});S.log=S.log.slice(0,50);save()};
 const showItem=it=>{cur=it;if(dOf(it)!==S.dept){S.dept=dOf(it);fillDept()}renderCount()};
 
@@ -278,8 +286,10 @@ let reader=null,lastCode='',lastAt=0,actx=null;
 const beep=()=>{try{actx=actx||new AudioContext();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=1600;g.gain.value=.08;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.08)}catch(e){}try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}};
 const closeCam=()=>{try{reader&&reader.reset()}catch(e){}reader=null;$('#camBox').hidden=true;$('#scan').focus()};
 $('#camClose').onclick=closeCam;
-$('#camBtn').onclick=async()=>{
- if(!S.items.length){say('先に「品目データ」タブで品目を読み込んでください');return}
+let camMode='item';
+$('#camBtn').onclick=()=>openCam('item');
+const openCam=async mode=>{camMode=mode;
+ if(mode==='item'&&!S.items.length&&!depts().length){say('先に「品目データ」タブで品目を読み込んでください');return}
  try{actx=actx||new AudioContext()}catch(e){}
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('#cam').click();return}
  try{
@@ -287,9 +297,10 @@ $('#camBtn').onclick=async()=>{
   const hints=new Map();const F=ZXing.BarcodeFormat;
   hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128,F.CODE_39,F.ITF,F.QR_CODE]);
   reader=new ZXing.BrowserMultiFormatReader(hints,300);
-  $('#camBox').hidden=false;$('#camMsg').textContent=S.plus1?'連続モード：読むたびに＋1します':'枠の中にバーコードを写してください';
+  $('#camBox').hidden=false;$('#camMsg').textContent=camMode==='room'?'店長の画面に出ているQRコードを写してください':S.plus1?'連続モード：読むたびに＋1します':'枠の中にバーコードを写してください';
   await reader.decodeFromConstraints({video:{facingMode:'environment'}},$('#vid'),res=>{
    if(!res)return;const code=res.getText(),now=Date.now();
+   if(camMode==='room'){if(/^TANA-[A-Z0-9]{6}$/i.test(code)){beep();closeCam();setRoom(code.slice(5))}return}
    if(code===lastCode&&now-lastAt<1500)return;lastCode=code;lastAt=now;beep();
    if(S.plus1){lookup(code);const it=byCode.get(norm(code));$('#camMsg').textContent=it?`${it.name}：${S.counts[it.id]}個`:`登録のないコード ${code}`;if(!it)closeCam()}
    else{closeCam();$('#scan').value=code;lookup(code)}
@@ -393,6 +404,42 @@ $('#zeroBtn').onclick=e=>{const b=e.target,dept=$('#fdept').value;if(!dept){say(
  if(armed!==b){armed=b;b.textContent=`「${dept}」の未カウントを0にする（もう一度押す）`;setTimeout(()=>{armed=null;b.textContent='表示中の部門の「未カウント」を0として確定'},4000);return}
  armed=null;let n=0;for(const i of S.items)if(dOf(i)===dept&&!has(i.id)){S.counts[i.id]=0;n++}save();b.textContent='表示中の部門の「未カウント」を0として確定';say(`${n}品目を0にしました`,'#msg2');renderResult()};
 
+/* ---- live link to manager (PeerJS) ---- */
+let peer=null,conn=null,retry=null,snapT=null,snapEvery=null;
+const liveShow=(t,ok)=>{const l=$('#live');l.hidden=!S.room;l.textContent=t;l.className='live'+(ok?' on':'');$('#roomNote').textContent=S.room?`店舗コード ${S.room}：${t}`:'つながっていません。店長の画面に出ている店舗コードを入れてください。'};
+const row=i=>[dOf(i),i.code||'',i.sku||'',i.name,+i.price||0,+i.book||0,has(i.id)?S.counts[i.id]:null,i.added?1:0];
+const live=()=>conn&&conn.open;
+const sendSnap=()=>{if(!live())return;const mins={};for(const d of depts())mins[d]=Math.round(elapsed(d)/60000);
+ try{conn.send({t:'snap',dev:S.dev,who:S.who||'担当者未入力',at:Date.now(),mins,items:S.items.map(row)})}catch(e){}};
+const snapSoon=()=>{if(!live())return;clearTimeout(snapT);snapT=setTimeout(sendSnap,4000)};window.__snap=snapSoon;
+const pushItem=it=>{if(!live())return;try{conn.send({t:'cnt',dev:S.dev,who:S.who||'担当者未入力',at:Date.now(),item:row(it)})}catch(e){}};
+const schedule=()=>{clearTimeout(retry);if(S.room)retry=setTimeout(connect,8000)};
+const connect=async()=>{
+ if(!S.room)return;clearTimeout(retry);
+ if(!navigator.onLine){liveShow('オフライン（電波が戻ると再接続します）',false);schedule();return}
+ liveShow('接続中…',false);
+ try{if(!window.Peer&&!window.peerjs)await loadScript('lib/peerjs.min.js')}catch(e){liveShow('接続の準備に失敗しました',false);schedule();return}
+ const P=window.Peer||window.peerjs.Peer;
+ if(!peer||peer.destroyed){peer=new P();
+  peer.on('error',e=>{liveShow(e.type==='peer-unavailable'?'店長の画面が開いていません（自動で再接続します）':'つながっていません（自動で再接続します）',false);schedule()});
+  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}})}
+ const go=()=>{if(live())return;try{conn&&conn.close()}catch(e){}
+  conn=peer.connect('tana-'+S.room.toLowerCase(),{reliable:true});
+  conn.on('open',()=>{liveShow('店長とつながっています',true);sendSnap();clearInterval(snapEvery);snapEvery=setInterval(sendSnap,120000)});
+  conn.on('data',d=>{if(d&&d.t==='hello')liveShow(`店長とつながっています`,true)});
+  conn.on('close',()=>{conn=null;clearInterval(snapEvery);liveShow('切れました（自動で再接続します）',false);schedule()});
+  conn.on('error',()=>{schedule()})};
+ if(peer.open)go();else peer.once('open',go)};
+const setRoom=c=>{c=String(c||'').trim().toUpperCase().replace(/^TANA-/,'');
+ if(!/^[A-Z0-9]{6}$/.test(c)){$('#roomNote').textContent='店舗コードは英数字6文字です';return}
+ S.room=c;save();$('#room').value=c;try{conn&&conn.close()}catch(e){}conn=null;connect()};
+$('#roomBtn').onclick=()=>setRoom($('#room').value);
+$('#roomQR').onclick=()=>openCam('room');
+$('#roomOff').onclick=()=>{S.room='';save();clearTimeout(retry);try{conn&&conn.close()}catch(e){}conn=null;$('#room').value='';liveShow('',false)};
+$('#who').addEventListener('change',()=>sendSnap());
+window.addEventListener('online',()=>{if(S.room&&!live())connect()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.room&&!live())connect()});
+$('#room').value=S.room||'';liveShow('',false);if(S.room)connect();
 index();renderCount();
 if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
