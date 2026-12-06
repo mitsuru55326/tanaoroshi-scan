@@ -38,7 +38,8 @@ header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;
 h1{font-size:24px;line-height:1.1;margin:0}
 .note{font-size:13px;color:var(--sub)}
 nav{display:flex;gap:6px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:5;border-bottom:1px solid var(--line)}
-nav button{flex:1;border:0;background:none;border-bottom:3px solid transparent;border-radius:0}
+nav button{flex:1;border:0;background:none;border-bottom:3px solid transparent;border-radius:0;padding:0 4px;white-space:nowrap;font-size:15px}
+[hidden]{display:none!important}
 nav button[aria-selected=true]{border-bottom-color:var(--ink);font-weight:700}
 section{padding-top:16px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
