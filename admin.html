@@ -8,10 +8,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Manrope:wght@600;800&display=swap" rel="stylesheet">
 <style>
 /* VOICE: 店長の集計台。落ち着いて、数字が主役
-   IDEA: 棚卸し差異報告書。いちばん上に損失額、その下に調べる順番
-   PICTURE: 不足・過剰金額の大きな数字と、部門別の差異バー
-   COLOUR/TYPE: スマホ版と同じ白＋インク、黄色は合計の損失額だけ
-   LAYOUT: PC幅で2カラム、狭い画面では1カラム */
+   IDEA: 部門ごとに仕切られた棚卸し報告書のバインダー。タブ＝インデックス
+   PICTURE: 開いている部門の新着リストと差異金額。届くと黄色く光る
+   COLOUR/TYPE: 白＋インク、黄色は合計損失と新着だけ。Noto Sans JP + Manrope
+   LAYOUT: 上にタブ、下に1パネル。狭い画面ではタブを横スクロール */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef1f4);--sub:light-dark(#5b6670,#9aa6b1);--line:light-dark(#e3e7eb,#2a323a);--card:light-dark(#f5f7f9,#182027);--hi:#ffd84a;--bad:light-dark(#c2361f,#ff7b63);--ok:light-dark(#1d7a4c,#5fd39a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -22,37 +22,74 @@ button{cursor:pointer;font-weight:500}button.pri{background:var(--ink);color:var
 input,select{background:var(--bg);padding:6px 10px}
 :focus-visible{outline:3px solid var(--hi);outline-offset:2px}
 .wrap{max-width:1180px;margin:0 auto;padding:0 max(3vw,14px) 60px}
-h1{font-size:26px;margin:22px 0 2px}h2{font-size:17px;margin:28px 0 8px}
-.note{font-size:13px;color:var(--sub)}
+h2{font-size:17px;margin:26px 0 8px}.note{font-size:13px;color:var(--sub)}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 th{font-weight:500;color:var(--sub);font-size:13px}
 .r{text-align:right;white-space:nowrap}.bad{color:var(--bad);font-weight:700}.ok{color:var(--ok)}
 .scroll{overflow-x:auto}
+.st{display:inline-block;font-size:13px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);color:var(--sub);white-space:nowrap}.st.on{background:var(--ok);border-color:var(--ok);color:#fff}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <style>
-.drop{display:block;border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;margin-top:14px;cursor:pointer}
-.drop.on{border-color:var(--ink);background:var(--card)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 0 10px}
+.top h1{font-size:24px;margin:0}
+.top .right{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.tabs{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:thin}
+.tabs button{flex:none;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:0 14px;min-height:48px;display:flex;align-items:center;gap:8px;color:var(--sub)}
+.tabs button[aria-selected=true]{border-bottom-color:var(--ink);color:var(--ink);font-weight:700}
+.tabs .pct{font-size:12px;color:var(--sub);font-weight:400}
+.tabs .badge{background:var(--hi);color:#101418;font-size:12px;font-weight:800;border-radius:99px;padding:0 7px;line-height:20px;animation:pop .4s}
+@keyframes pop{0%{transform:scale(.4)}70%{transform:scale(1.2)}100%{transform:scale(1)}}
+.panel{padding-top:16px}
+</style>
+<div class="wrap">
+<div class="top">
+<h1>棚卸し 集計</h1>
+<div class="right"><span class="note">店舗コード <b class="num" id="codeTop">------</b></span><span class="st" id="stTop">準備中</span></div>
+</div>
+<nav class="tabs" id="tabs" role="tablist"></nav>
+
+<style>
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.kpi div{background:var(--card);border-radius:12px;padding:14px}
+.kpi b{display:block;font-size:clamp(24px,3vw,32px);line-height:1.15;font-weight:800}
+.kpi .main{background:var(--hi);color:#101418}.kpi .main .note{color:#3a3a2a}
+.cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;min-width:60px}.bar i{display:block;height:100%;background:var(--ink)}
+.dbar{display:flex;align-items:center;gap:6px}.dbar i{display:block;height:10px;border-radius:3px;background:var(--bad)}.dbar i.p{background:var(--ok)}
+tr.go{cursor:pointer}tr.go:hover td{background:var(--card)}
+.feed{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.feed li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 14px;padding:9px 14px;border-top:1px solid var(--line);align-items:baseline}
+.feed li:first-child{border-top:0}
+.feed li .s{grid-column:1/-1;font-size:12px;color:var(--sub)}
+.feed li .q{font-size:18px;font-weight:800}
+.feed li.new{animation:fl 3s ease-out}
+@keyframes fl{0%{background:var(--hi);color:#101418}100%{background:transparent}}
+.empty{padding:36px 10px;text-align:center;color:var(--sub)}
+.bar2{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+</style>
+<section class="panel" id="pAll"></section>
+<section class="panel" id="pDept" hidden></section>
+
+<style>
+.livebox{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:start;padding:18px;border-radius:14px;border:1px solid var(--line)}
+@media(max-width:640px){.livebox{grid-template-columns:minmax(0,1fr)}}
+.qr{width:160px;height:160px;background:#fff;border-radius:8px;padding:6px}.qr svg{width:100%;height:100%;display:block}
+.code{font-size:clamp(30px,4vw,40px);font-weight:800;letter-spacing:.12em;line-height:1.1}
+.devs{list-style:none;padding:0;margin:10px 0 0;display:flex;flex-wrap:wrap;gap:8px}
+.devs li{font-size:13px;padding:5px 10px;border-radius:10px;background:var(--card)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--line);margin-right:6px;vertical-align:1px}.dot.on{background:var(--ok)}
+.drop{display:block;border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;margin-top:10px;cursor:pointer}.drop.on{border-color:var(--ink);background:var(--card)}
 .files{list-style:none;padding:0;margin:10px 0 0;display:flex;flex-wrap:wrap;gap:8px}
 .files li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 6px 6px 12px;display:flex;gap:8px;align-items:center;font-size:13px}
 .files button{min-height:30px;padding:0 8px;font-size:13px}
 </style>
-<div class="wrap">
-<h1>棚卸し 集計</h1>
-<p class="note" style="margin:0">スマホとつなぐと、数えた品目がその場で部門ごとのリストに届きます。つながらないときは、スマホの「店長に送る」で届いたCSVを下に入れてください。</p>
-<style>
-.livebox{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:start;margin-top:16px;padding:18px;border-radius:14px;border:1px solid var(--line)}
-@media(max-width:640px){.livebox{grid-template-columns:minmax(0,1fr)}}
-.qr{width:150px;height:150px;background:#fff;border-radius:8px;padding:6px}.qr svg{width:100%;height:100%;display:block}
-.code{font-size:clamp(30px,4vw,40px);font-weight:800;letter-spacing:.12em;line-height:1.1}
-.st{display:inline-block;font-size:13px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);color:var(--sub)}.st.on{background:var(--ok);border-color:var(--ok);color:#fff}
-.devs{list-style:none;padding:0;margin:10px 0 0;display:flex;flex-wrap:wrap;gap:8px}
-.devs li{font-size:13px;padding:5px 10px;border-radius:10px;background:var(--card)}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--line);margin-right:6px;vertical-align:1px}.dot.on{background:var(--ok)}
-</style>
+<section class="panel" id="pConn" hidden>
+<h2 style="margin-top:0">スマホとつなぐ</h2>
 <div class="livebox">
 <div><div class="qr" id="qr"></div></div>
 <div><span class="note">店舗コード（スマホの「結果」タブで入力、またはQRを読む）</span>
@@ -61,67 +98,14 @@ th{font-weight:500;color:var(--sub);font-size:13px}
 <ul class="devs" id="devs"></ul>
 <p class="note" style="margin:10px 0 0">この画面を開いている間だけ受信します。スマホとPCは、なるべく同じWi-Fiにつないでください。</p></div>
 </div>
+<h2>CSVで取り込む（つながらないとき）</h2>
 <label class="drop" id="drop"><b>CSVファイルをここにドラッグ</b>（複数まとめてOK）<br><span class="note">またはクリックして選ぶ</span><input type="file" id="fi" accept=".csv" multiple hidden></label>
-<ul class="files" id="files"></ul>
 <div class="note" id="msg" role="status" style="margin-top:6px"></div>
-
-<style>
-.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:20px}
-.kpi div{background:var(--card);border-radius:12px;padding:14px}
-.kpi b{display:block;font-size:clamp(24px,3vw,32px);line-height:1.15;font-weight:800}
-.kpi .main{background:var(--hi);color:#101418}
-.kpi .main .note{color:#3a3a2a}
-.cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px}
-@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
-.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;min-width:60px}
-.bar i{display:block;height:100%;background:var(--ink)}
-.dbar{display:flex;align-items:center;gap:6px}
-.dbar i{display:block;height:10px;border-radius:3px;background:var(--bad)}
-.dbar i.p{background:var(--ok)}
-</style>
-<div id="dash" hidden>
-<div class="kpi">
-<div class="main"><span class="note">差異金額（合計）</span><b class="num" id="kNet"></b><span class="note" id="kSplit"></span></div>
-<div><span class="note">進捗</span><b class="num" id="kProg"></b><span class="note" id="kProgN"></span></div>
-<div><span class="note">差異のある品目</span><b class="num" id="kDiff"></b><span class="note" id="kDiffN"></span></div>
-<div><span class="note">作業時間（全員の合計）</span><b class="num" id="kTime"></b><span class="note" id="kTimeN"></span></div>
-</div>
-<style>
-.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
-.dcard{border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.dcard h3{margin:0;padding:10px 12px;font-size:15px;background:var(--card);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.dcard ol{list-style:none;margin:0;padding:0;max-height:340px;overflow:auto}
-.dcard li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:7px 12px;border-top:1px solid var(--line);font-size:14px}
-.dcard li .s{grid-column:1/-1;font-size:12px;color:var(--sub)}
-.dcard li.new{animation:fl 3s ease-out}
-@keyframes fl{0%{background:var(--hi);color:#101418}100%{background:transparent}}
-</style>
-<h2>部門ごとのリスト（新しく届いた順）</h2>
-<div class="dgrid" id="dgrid"></div>
-<div class="cols">
-<div><h2>部門別</h2><div class="scroll"><table id="tDept"></table></div></div>
-<div><h2>担当者別</h2><div class="scroll"><table id="tWho"></table></div></div>
-</div>
-
-<h2>品目一覧</h2>
-<div style="display:flex;gap:8px;flex-wrap:wrap">
-<select id="flt"><option value="diff">差異がある品目（金額の大きい順）</option><option value="dup">複数人が数えた品目</option><option value="todo">誰も数えていない品目</option><option value="all">全部</option></select>
-<select id="fd"></select>
-<input id="q" placeholder="品名・品番・バーコードで検索" style="flex:1 1 220px">
-</div>
-<p class="note" id="fltNote"></p>
-<div class="scroll"><table id="tItems"></table></div>
-
-<h2>確定データを取り出す</h2>
-<p class="note" style="margin-top:0">数量は全員分を足した値です。同じ棚を2人で数えていないか、「複数人が数えた品目」で確認してから取り出してください。</p>
-<div style="display:flex;gap:8px;flex-wrap:wrap">
-<button class="pri" id="dl">確定CSVを保存（Excelで開ける）</button>
-<button id="cp">Excel貼り付け用にコピー</button>
-<button id="clr">取り込んだファイルを全部消す</button>
-</div>
-<div class="note" id="msg2" role="status" style="margin-top:6px"></div>
-</div>
-<div id="empty" class="note" style="padding:40px 0;text-align:center">まだファイルがありません。</div>
+<h2>届いているデータ</h2>
+<ul class="files" id="files"></ul>
+<div class="bar2" style="margin-top:14px"><button id="clr">届いたデータを全部消す</button></div>
+<p class="note">データはこのPCの中だけに保存されます。</p>
+</section>
 <p class="note" style="margin-top:40px"><a href="./">スマホ用の棚卸しアプリへ</a></p>
 </div>
 
@@ -132,11 +116,16 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const norm=s=>String(s??'').replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/\s+/g,'').trim();
 const yen=n=>(n<0?'-':n>0?'+':'')+'¥'+Math.abs(Math.round(n)).toLocaleString();
 const hm=m=>`${Math.floor(m/60)}時間${String(Math.round(m%60)).padStart(2,'0')}分`;
+const ago=t=>{const s=Math.max(0,Math.round((Date.now()-t)/1000));return s<60?`${s}秒前`:s<3600?`${Math.floor(s/60)}分前`:`${Math.floor(s/3600)}時間前`};
 const KEY='tana-admin-v1';
 let F=[];try{F=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(F))}catch(e){say('ファイルが大きく、このPCに保存しきれませんでした。画面を閉じると消えます')}};
-const say=(t,el='#msg')=>{$(el).textContent=t};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(F))}catch(e){say('データが大きく、このPCに保存しきれませんでした。画面を閉じると消えます')}};
+const say=(t,el='#msg')=>{const e=$(el);if(e)e.textContent=t};
+let TAB='all';try{TAB=localStorage.getItem('tana-admin-tab')||'all'}catch(e){}
+const unseen={},lastAt={},fresh=new Map(),devs=new Map();
+let dFlt='new',dQ='';
 
+/* ---- CSV ---- */
 const parseText=t=>{const sep=t.includes('\t')&&!t.split('\n')[0].includes(',')?'\t':',';const rows=[];let row=[],f='',q=false;
  for(let i=0;i<t.length;i++){const c=t[i];
   if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
@@ -145,18 +134,18 @@ const parseText=t=>{const sep=t.includes('\t')&&!t.split('\n')[0].includes(',')?
  return rows.filter(r=>r.some(x=>String(x).trim()!==''))};
 const decode=buf=>{try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){return new TextDecoder('shift_jis').decode(buf)}};
 const hash=s=>{let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return h};
-
 const addFiles=async list=>{let added=0,skip=[];
  for(const f of list){
   try{const txt=decode(await f.arrayBuffer()).replace(/^﻿/,''),rows=parseText(txt),h=rows[0].map(x=>String(x).trim());
-   const ix=n=>h.indexOf(n),need=['部門','品名','帳簿数','実数'];
-   if(need.some(n=>ix(n)<0)){skip.push(`${f.name}（棚卸しアプリのCSVではありません）`);continue}
+   const ix=n=>h.indexOf(n);
+   if(['部門','品名','帳簿数','実数'].some(n=>ix(n)<0)){skip.push(`${f.name}（棚卸しアプリのCSVではありません）`);continue}
    const hh=hash(txt);if(F.some(x=>x.hash===hh)){skip.push(`${f.name}（同じファイルを読み込み済み）`);continue}
    const g=(r,n)=>ix(n)<0?'':String(r[ix(n)]??'').trim();
    const items=rows.slice(1).map(r=>({dept:g(r,'部門'),code:norm(g(r,'バーコード')),sku:g(r,'品番'),name:g(r,'品名'),price:+g(r,'単価').replace(/,/g,'')||0,book:+g(r,'帳簿数')||0,qty:g(r,'実数')===''?null:+g(r,'実数')||0,min:+g(r,'作業時間(分)')||0,who:g(r,'担当者')}));
    const who=(items.find(i=>i.who)||{}).who||f.name.replace(/\.csv$/i,'');
    if(F.some(x=>x.live&&x.who===who)){skip.push(`${f.name}（${who}さんの分はライブで受信済み）`);continue}
-   F.push({name:f.name,who,hash:hh,at:Date.now(),items});added++
+   const now=Date.now();for(const i of items)if(i.qty!==null&&!(keyOf(i)in lastAt))lastAt[keyOf(i)]=now;
+   F.push({name:f.name,who,hash:hh,at:now,items});added++
   }catch(e){skip.push(`${f.name}（読めませんでした）`)}
  }
  save();say(`${added}件を取り込みました`+(skip.length?`。取り込まなかったもの：${skip.join('、')}`:''));render()};
@@ -165,70 +154,113 @@ drop.ondragover=e=>{e.preventDefault();drop.classList.add('on')};drop.ondragleav
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('on');addFiles([...e.dataTransfer.files])};
 $('#fi').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
 $('#files').onclick=e=>{const b=e.target.closest('button[data-i]');if(!b)return;F.splice(+b.dataset.i,1);save();render()};
+let armed=false;$('#clr').onclick=e=>{if(!armed){armed=true;e.target.textContent='本当に消す（もう一度押す）';setTimeout(()=>{armed=false;e.target.textContent='届いたデータを全部消す'},4000);return}
+ armed=false;F=[];for(const k in lastAt)delete lastAt[k];save();e.target.textContent='届いたデータを全部消す';say('');render()};
 
+/* ---- merge ---- */
 let M=[];
 const keyOf=i=>i.code?'c:'+i.code:i.sku?'s:'+i.sku:'n:'+i.dept+'|'+i.name;
 const merge=()=>{const map=new Map();
  for(const f of F)for(const i of f.items){const k=keyOf(i);let m=map.get(k);
-  if(!m){m={...i,by:[],qty:null};map.set(k,m)}
+  if(!m){m={...i,key:k,by:[],qty:null};map.set(k,m)}
   if(!m.price&&i.price)m.price=i.price;
   if(i.qty!==null){m.qty=(m.qty||0)+i.qty;m.by.push({who:f.who,q:i.qty})}}
  M=[...map.values()].map(m=>({...m,diff:m.qty===null?null:m.qty-m.book,amt:m.qty===null?0:(m.qty-m.book)*m.price}));
 };
-const timeBy=()=>{const t={};for(const f of F){const seen={};for(const i of f.items)if(!(i.dept in seen))seen[i.dept]=i.min;
+const timeBy=()=>{const t={};for(const f of F){const seen={};for(const i of f.items)if(!(i.dept in seen))seen[i.dept]=i.min||0;
  for(const[d,m]of Object.entries(seen)){t[f.who]=t[f.who]||{total:0,depts:{}};t[f.who].total+=m;t[f.who].depts[d]=(t[f.who].depts[d]||0)+m}}return t};
+const stat=a=>{const c=a.filter(m=>m.qty!==null);return{n:a.length,c:c.length,dif:c.filter(m=>m.diff!==0).length,
+ short:a.reduce((s,m)=>s+Math.min(0,m.amt),0),over:a.reduce((s,m)=>s+Math.max(0,m.amt),0)}};
 
-const render=()=>{
- $('#files').innerHTML=F.map((f,i)=>`<li><span><b>${esc(f.who)}</b>${f.live?'　<span class="st on" style="padding:0 6px">ライブ</span>':''}　<span class="note">${f.items.filter(x=>x.qty!==null).length}品目入力</span></span><button data-i="${i}" aria-label="${esc(f.name)}を外す">外す</button></li>`).join('');
- $('#dash').hidden=!F.length;$('#empty').hidden=!!F.length;if(!F.length)return;
- merge();const T=timeBy();
- const done=M.filter(m=>m.qty!==null),dif=done.filter(m=>m.diff!==0),short=M.reduce((a,m)=>a+Math.min(0,m.amt),0),over=M.reduce((a,m)=>a+Math.max(0,m.amt),0);
- const totalMin=Object.values(T).reduce((a,t)=>a+t.total,0),hasP=M.some(m=>m.price>0);
- $('#kNet').textContent=hasP?yen(short+over):'単価なし';$('#kNet').className='num';
- $('#kSplit').textContent=hasP?`不足 ${yen(short)}／過剰 ${yen(over)}`:'スマホ側で単価の列を読み込むと出ます';
- $('#kProg').textContent=Math.round(done.length/Math.max(1,M.length)*100)+'%';$('#kProgN').textContent=`${done.length.toLocaleString()} / ${M.length.toLocaleString()}品目`;
- $('#kDiff').textContent=dif.length.toLocaleString();$('#kDiffN').textContent=`数えた品目の${Math.round(dif.length/Math.max(1,done.length)*100)}%`;
- $('#kTime').textContent=hm(totalMin);$('#kTimeN').textContent=`${Object.keys(T).length}人分`;
- const ds=[...new Set(M.map(m=>m.dept))];
+/* ---- tabs ---- */
+const depts=()=>[...new Set(M.map(m=>m.dept))];
+const setTab=t=>{TAB=t;try{localStorage.setItem('tana-admin-tab',t)}catch(e){}if(t.startsWith('d:'))unseen[t.slice(2)]=0;dFlt='new';dQ='';render();window.scrollTo({top:0})};
+$('#tabs').onclick=e=>{const b=e.target.closest('button[data-t]');if(b)setTab(b.dataset.t)};
+const renderTabs=()=>{const ds=depts();
+ if(TAB.startsWith('d:')&&!ds.includes(TAB.slice(2)))TAB='all';
+ $('#tabs').innerHTML=`<button role="tab" data-t="all" aria-selected="${TAB==='all'}">全体</button>`+ds.map(d=>{const s=stat(M.filter(m=>m.dept===d)),u=unseen[d]||0;
+  return`<button role="tab" data-t="d:${esc(d)}" aria-selected="${TAB==='d:'+d}">${esc(d)}<span class="pct num">${Math.round(s.c/Math.max(1,s.n)*100)}%</span>${u?`<span class="badge num" aria-label="新着${u}件">${u}</span>`:''}</button>`}).join('')+
+  `<button role="tab" data-t="conn" aria-selected="${TAB==='conn'}">接続・取り込み${F.length?'':'<span class="badge">!</span>'}</button>`;
+ $('#pAll').hidden=TAB!=='all';$('#pDept').hidden=!TAB.startsWith('d:');$('#pConn').hidden=TAB!=='conn'};
+
+/* ---- panel: all ---- */
+const renderAll=()=>{
+ if(!F.length){$('#pAll').innerHTML='<div class="empty">まだデータが届いていません。<br>「接続・取り込み」タブのQRコードをスマホで読むと、数えた品目がここに届きます。</div>';return}
+ const T=timeBy(),s=stat(M),hasP=M.some(m=>m.price>0),totalMin=Object.values(T).reduce((a,t)=>a+t.total,0),ds=depts();
  const maxAbs=Math.max(1,...ds.map(d=>Math.abs(M.filter(m=>m.dept===d).reduce((a,m)=>a+m.amt,0))));
- $('#tDept').innerHTML='<tr><th>部門</th><th>進捗</th><th class="r">差異品目</th><th>差異金額</th><th class="r">作業時間</th></tr>'+ds.map(d=>{
-  const a=M.filter(m=>m.dept===d),c=a.filter(m=>m.qty!==null),net=a.reduce((s,m)=>s+m.amt,0),mins=Object.values(T).reduce((s,t)=>s+(t.depts[d]||0),0);
-  return`<tr><td>${esc(d)}</td><td><div class="bar"><i style="width:${c.length/a.length*100}%"></i></div><span class="note num">${c.length}/${a.length}</span></td><td class="r num">${c.filter(m=>m.diff!==0).length}</td><td>${hasP?`<div class="dbar"><i class="${net>0?'p':''}" style="width:${Math.abs(net)/maxAbs*120}px"></i><span class="num ${net<0?'bad':''}">${yen(net)}</span></div>`:'—'}</td><td class="r num">${hm(mins)}</td></tr>`}).join('');
- $('#tWho').innerHTML='<tr><th>担当者</th><th class="r">入力品目</th><th class="r">作業時間</th><th class="r">1時間あたり</th></tr>'+F.map(f=>{const n=f.items.filter(x=>x.qty!==null).length,t=(T[f.who]||{}).total||0;
-  return`<tr><td>${esc(f.who)}</td><td class="r num">${n.toLocaleString()}</td><td class="r num">${hm(t)}</td><td class="r num">${t?Math.round(n/(t/60)).toLocaleString()+'品目':'—'}</td></tr>`}).join('');
- const cur=$('#fd').value;$('#fd').innerHTML='<option value="">全部門</option>'+ds.map(d=>`<option${d===cur?' selected':''}>${esc(d)}</option>`).join('');
- renderItems();renderLive();
+ const top=M.filter(m=>m.qty!==null&&m.diff!==0).sort((a,b)=>Math.abs(b.amt)-Math.abs(a.amt)||Math.abs(b.diff)-Math.abs(a.diff)).slice(0,15);
+ $('#pAll').innerHTML=`<div class="kpi">
+ <div class="main"><span class="note">差異金額（合計）</span><b class="num">${hasP?yen(s.short+s.over):'単価なし'}</b><span class="note">${hasP?`不足 ${yen(s.short)}／過剰 ${yen(s.over)}`:'スマホ側で単価を読み込むと出ます'}</span></div>
+ <div><span class="note">進捗</span><b class="num">${Math.round(s.c/Math.max(1,s.n)*100)}%</b><span class="note">${s.c.toLocaleString()} / ${s.n.toLocaleString()}品目</span></div>
+ <div><span class="note">差異のある品目</span><b class="num">${s.dif.toLocaleString()}</b><span class="note">数えた品目の${Math.round(s.dif/Math.max(1,s.c)*100)}%</span></div>
+ <div><span class="note">作業時間（全員の合計）</span><b class="num">${hm(totalMin)}</b><span class="note">${Object.keys(T).length}人分</span></div></div>
+ <div class="cols"><div><h2>部門別（行を押すとその部門のタブへ）</h2><div class="scroll"><table>
+ <tr><th>部門</th><th>進捗</th><th class="r">差異品目</th><th>差異金額</th><th class="r">作業時間</th></tr>
+ ${ds.map(d=>{const a=M.filter(m=>m.dept===d),x=stat(a),net=x.short+x.over,mins=Object.values(T).reduce((q,t)=>q+(t.depts[d]||0),0);
+  return`<tr class="go" data-t="d:${esc(d)}"><td>${esc(d)}</td><td><div class="bar"><i style="width:${x.c/Math.max(1,x.n)*100}%"></i></div><span class="note num">${x.c}/${x.n}</span></td><td class="r num">${x.dif}</td><td>${hasP?`<div class="dbar"><i class="${net>0?'p':''}" style="width:${Math.abs(net)/maxAbs*110}px"></i><span class="num ${net<0?'bad':''}">${yen(net)}</span></div>`:'—'}</td><td class="r num">${hm(mins)}</td></tr>`}).join('')}
+ </table></div></div>
+ <div><h2>担当者別</h2><div class="scroll"><table><tr><th>担当者</th><th class="r">入力品目</th><th class="r">作業時間</th><th class="r">1時間あたり</th></tr>
+ ${F.map(f=>{const n=f.items.filter(x=>x.qty!==null).length,t=(T[f.who]||{}).total||0,d=f.dev&&devs.get(f.dev);
+  return`<tr><td>${d?`<span class="dot${d.on?' on':''}"></span>`:''}${esc(f.who)}</td><td class="r num">${n.toLocaleString()}</td><td class="r num">${hm(t)}</td><td class="r num">${t?Math.round(n/(t/60)).toLocaleString()+'品目':'—'}</td></tr>`}).join('')}
+ </table></div></div></div>
+ <h2>差異の大きい品目（全部門・上位15）</h2>
+ ${top.length?`<div class="scroll"><table><tr><th>品名</th><th>部門</th><th class="r">帳簿</th><th class="r">実数</th><th class="r">差異</th>${hasP?'<th class="r">差異金額</th>':''}<th>数えた人</th></tr>
+ ${top.map(m=>`<tr class="go" data-t="d:${esc(m.dept)}"><td>${esc(m.name)}<br><span class="note">${esc(m.sku||m.code)}</span></td><td>${esc(m.dept)}</td><td class="r num">${m.book}</td><td class="r num">${m.qty}</td><td class="r num bad">${(m.diff>0?'+':'')+m.diff}</td>${hasP?`<td class="r num">${m.price?yen(m.amt):''}</td>`:''}<td class="note">${m.by.map(b=>`${esc(b.who)} ${b.q}`).join('、')}</td></tr>`).join('')}</table></div>`:'<p class="note">差異のある品目はまだありません。</p>'}
+ <h2>確定データを取り出す</h2>
+ <p class="note" style="margin-top:0">数量は全員分を足した値です。同じ品目を複数人が数えた場合は、各部門タブの「複数人が数えた品目」で、同じ棚を重複して数えていないか確認してください。</p>
+ <div class="bar2"><button class="pri" id="dl">確定CSVを保存（Excelで開ける）</button><button id="cp">Excel貼り付け用にコピー</button></div>
+ <div class="note" id="msg2" role="status"></div>`;
 };
-const renderItems=()=>{
- const f=$('#flt').value,d=$('#fd').value,q=$('#q').value.trim().toLowerCase(),hasP=M.some(m=>m.price>0);
- let rs=M.filter(m=>(!d||m.dept===d)&&(!q||(m.name+' '+m.sku+' '+m.code).toLowerCase().includes(q)));
- rs=f==='diff'?rs.filter(m=>m.qty!==null&&m.diff!==0).sort((a,b)=>Math.abs(b.amt)-Math.abs(a.amt)||Math.abs(b.diff)-Math.abs(a.diff)):f==='dup'?rs.filter(m=>m.by.length>1):f==='todo'?rs.filter(m=>m.qty===null):rs;
- $('#fltNote').textContent=f==='dup'?'同じ品目を2人以上が数えています。売場とバックヤードなど別の場所なら正常です。同じ棚を重複して数えていたら、片方のファイルを外してください。':`${rs.length.toLocaleString()}件`;
- $('#tItems').innerHTML=rs.length?'<tr><th>品名</th><th>部門</th><th class="r">帳簿</th><th class="r">実数</th><th class="r">差異</th>'+(hasP?'<th class="r">差異金額</th>':'')+'<th>数えた人</th></tr>'+rs.slice(0,500).map(m=>
-  `<tr><td>${esc(m.name)}<br><span class="note">${esc(m.sku||m.code)}</span></td><td>${esc(m.dept)}</td><td class="r num">${m.book}</td><td class="r num">${m.qty===null?'—':m.qty}</td><td class="r num ${m.diff?'bad':m.diff===0?'ok':''}">${m.diff===null?'':(m.diff>0?'+':'')+m.diff}</td>${hasP?`<td class="r num">${m.qty===null||!m.price?'':yen(m.amt)}</td>`:''}<td class="note">${m.by.map(b=>`${esc(b.who)} ${b.q}`).join('、')}</td></tr>`).join('')+(rs.length>500?`<tr><td colspan="7" class="note">ほか${rs.length-500}件は確定CSVで確認してください</td></tr>`:''):'<tr><td class="note" style="padding:24px 0">該当する品目はありません</td></tr>';
+$('#pAll').addEventListener('click',e=>{const r=e.target.closest('tr.go');if(r){setTab(r.dataset.t);return}
+ if(e.target.id==='dl')dlCSV();if(e.target.id==='cp')copyTSV()});
+
+/* ---- panel: dept ---- */
+const renderDept=()=>{const d=TAB.slice(2),a=M.filter(m=>m.dept===d),x=stat(a),hasP=M.some(m=>m.price>0),T=timeBy(),now=Date.now();
+ const mins=Object.values(T).reduce((q,t)=>q+(t.depts[d]||0),0);
+ let rs=a;if(dQ)rs=rs.filter(m=>(m.name+' '+m.sku+' '+m.code).toLowerCase().includes(dQ));
+ rs=dFlt==='new'?rs.filter(m=>m.qty!==null).sort((p,q)=>(lastAt[q.key]||0)-(lastAt[p.key]||0)):dFlt==='diff'?rs.filter(m=>m.qty!==null&&m.diff!==0).sort((p,q)=>Math.abs(q.amt)-Math.abs(p.amt)||Math.abs(q.diff)-Math.abs(p.diff)):dFlt==='dup'?rs.filter(m=>m.by.length>1):dFlt==='todo'?rs.filter(m=>m.qty===null):rs;
+ const kpi=`<div class="kpi">
+ <div class="main"><span class="note">${esc(d)}の差異金額</span><b class="num">${hasP?yen(x.short+x.over):'単価なし'}</b><span class="note">${hasP?`不足 ${yen(x.short)}／過剰 ${yen(x.over)}`:''}</span></div>
+ <div><span class="note">進捗</span><b class="num">${Math.round(x.c/Math.max(1,x.n)*100)}%</b><span class="note">${x.c} / ${x.n}品目</span></div>
+ <div><span class="note">差異のある品目</span><b class="num">${x.dif}</b><span class="note">複数人が数えた品目 ${a.filter(m=>m.by.length>1).length}</span></div>
+ <div><span class="note">作業時間</span><b class="num">${hm(mins)}</b><span class="note">${[...new Set(a.flatMap(m=>m.by.map(b=>b.who)))].map(esc).join('・')||'—'}</span></div></div>`;
+ const ctrl=`<div class="bar2" style="margin-top:18px"><select id="dFlt"><option value="new"${dFlt==='new'?' selected':''}>届いた順（新しいものが上）</option><option value="diff"${dFlt==='diff'?' selected':''}>差異がある品目（金額の大きい順）</option><option value="dup"${dFlt==='dup'?' selected':''}>複数人が数えた品目</option><option value="todo"${dFlt==='todo'?' selected':''}>まだ誰も数えていない品目</option><option value="all"${dFlt==='all'?' selected':''}>全部</option></select><input id="dQ" placeholder="品名・品番・バーコードで検索" value="${esc(dQ)}" style="flex:1 1 220px"></div><p class="note" style="margin:0 0 8px">${dFlt==='dup'?'売場とバックヤードなど別の場所なら正常です。同じ棚を重複して数えていたら「接続・取り込み」タブで片方を外してください。':rs.length+'件'}</p>`;
+ const list=rs.length?`<ol class="feed">${rs.slice(0,300).map(m=>{const f=fresh.get(m.key);
+  return`<li class="${f&&now-f<3000?'new':''}"><span>${esc(m.name)}</span><span class="q num">${m.qty===null?'—':m.qty}</span><span class="num ${m.diff?'bad':m.diff===0?'ok':''}">${m.diff===null?'未カウント':m.diff===0?'一致':(m.diff>0?'+':'')+m.diff+(hasP&&m.price?`（${yen(m.amt)}）`:'')}</span><span class="s">帳簿 ${m.book}　${esc(m.sku||m.code)}${m.by.length?'　'+m.by.map(b=>`${esc(b.who)} ${b.q}`).join('、'):''}${lastAt[m.key]&&m.qty!==null?'　'+ago(lastAt[m.key]):''}</span></li>`}).join('')}${rs.length>300?`<li class="s">ほか${rs.length-300}件は確定CSVで確認してください</li>`:''}</ol>`:`<div class="empty">${dFlt==='new'?'この部門にはまだ届いていません。':'該当する品目はありません。'}</div>`;
+ const focused=document.activeElement&&document.activeElement.id==='dQ',pos=focused?document.activeElement.selectionStart:0;
+ $('#pDept').innerHTML=kpi+ctrl+list;
+ if(focused){const i=$('#dQ');i.focus();i.setSelectionRange(pos,pos)}
 };
-$('#flt').onchange=renderItems;$('#fd').onchange=renderItems;$('#q').oninput=renderItems;
+$('#pDept').addEventListener('change',e=>{if(e.target.id==='dFlt'){dFlt=e.target.value;renderDept()}});
+$('#pDept').addEventListener('input',e=>{if(e.target.id==='dQ'){dQ=e.target.value.trim().toLowerCase();renderDept()}});
+
+/* ---- panel: conn ---- */
+const renderConn=()=>{
+ $('#files').innerHTML=F.length?F.map((f,i)=>`<li><span><b>${esc(f.who)}</b>${f.live?'　<span class="st on" style="padding:0 6px">ライブ</span>':'　<span class="note">CSV</span>'}　<span class="note">${f.items.filter(x=>x.qty!==null).length}品目入力</span></span><button data-i="${i}" aria-label="${esc(f.who)}の分を外す">外す</button></li>`).join(''):'<li class="note" style="background:none;border:0">まだありません</li>';
+ renderDevs()};
+const renderDevs=()=>{$('#devs').innerHTML=[...devs.values()].map(d=>`<li><span class="dot${d.on?' on':''}"></span>${esc(d.who)}　<span class="note">${d.on?'接続中':'切断'}・${ago(d.last)}</span></li>`).join('')};
+
+const render=()=>{merge();renderTabs();if(TAB==='all')renderAll();else if(TAB==='conn')renderConn();else renderDept()};
+let rT=null;const renderSoon=()=>{if(rT)return;rT=setTimeout(()=>{rT=null;render()},350)};
+setInterval(()=>{if(TAB==='conn')renderDevs();else if(TAB.startsWith('d:')&&dFlt==='new'&&document.activeElement?.id!=='dQ')renderDept()},15000);
+
+/* ---- export ---- */
 const table=sep=>{const qq=v=>{v=String(v??'');return sep===','&&/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v.replace(/[\t\n]/g,' ')};
  const out=[['部門','バーコード','品番','品名','単価','帳簿数','実数','差異','差異金額','数えた人','備考']];
  for(const m of M)out.push([m.dept,m.code,m.sku,m.name,m.price||'',m.book,m.qty===null?'':m.qty,m.diff===null?'':m.diff,m.qty===null||!m.price?'':m.amt,m.by.map(b=>b.who+' '+b.q).join(' / '),m.qty===null?'未カウント':m.by.length>1?'複数人':'']);
  return out.map(r=>r.map(qq).join(sep)).join('\r\n')};
-$('#dl').onclick=()=>{const d=new Date(),u=URL.createObjectURL(new Blob(['﻿'+table(',')],{type:'text/csv'})),a=document.createElement('a');
+const dlCSV=()=>{const d=new Date(),u=URL.createObjectURL(new Blob(['﻿'+table(',')],{type:'text/csv'})),a=document.createElement('a');
  a.href=u;a.download=`棚卸し確定_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('保存しました','#msg2')};
-$('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(table('\t'));say('コピーしました。Excelの左上のセルに貼り付けてください','#msg2')}catch(e){say('コピーできませんでした','#msg2')}};
-let armed=false;$('#clr').onclick=e=>{if(!armed){armed=true;e.target.textContent='本当に消す（もう一度押す）';setTimeout(()=>{armed=false;e.target.textContent='取り込んだファイルを全部消す'},4000);return}
- armed=false;F=[];save();e.target.textContent='取り込んだファイルを全部消す';say('');render()};
+const copyTSV=async()=>{try{await navigator.clipboard.writeText(table('\t'));say('コピーしました。Excelの左上のセルに貼り付けてください','#msg2')}catch(e){say('コピーできませんでした','#msg2')}};
+
 /* ---- live receive (PeerJS) ---- */
-const lastAt={},fresh=new Map(),devs=new Map();
 const RK='tana-admin-room';let room='';try{room=localStorage.getItem(RK)||''}catch(e){}
 if(!/^[A-Z0-9]{6}$/.test(room)){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';room='';for(let i=0;i<6;i++)room+=a[Math.floor(Math.random()*a.length)];try{localStorage.setItem(RK,room)}catch(e){}}
-$('#code').textContent=room;
-const st=(t,ok)=>{$('#st').textContent=t;$('#st').className='st'+(ok?' on':'')};
-let rT=null;const renderSoon=()=>{if(rT)return;rT=setTimeout(()=>{rT=null;render();renderDevs()},350)};
+$('#code').textContent=room;$('#codeTop').textContent=room;
+const st=(t,ok)=>{for(const id of['#st','#stTop']){$(id).textContent=t;$(id).className='st'+(ok?' on':'')}};
 let sT=null;const saveSoon=()=>{clearTimeout(sT);sT=setTimeout(save,1500)};
-const ago=t=>{const s=Math.round((Date.now()-t)/1000);return s<60?`${s}秒前`:s<3600?`${Math.floor(s/60)}分前`:`${Math.floor(s/3600)}時間前`};
-const renderDevs=()=>{$('#devs').innerHTML=[...devs.values()].map(d=>`<li><span class="dot${d.on?' on':''}"></span>${esc(d.who)}　<span class="note">${d.on?'接続中':'切断'}・${ago(d.last)}</span></li>`).join('')};
-setInterval(renderDevs,15000);
 const toItem=(r,d,mins)=>({dept:String(r[0]),code:norm(r[1]),sku:String(r[2]||''),name:String(r[3]),price:+r[4]||0,book:+r[5]||0,qty:r[6]===null||r[6]===undefined?null:+r[6]||0,min:mins?+mins[r[0]]||0:0,who:d.who,added:!!r[7]});
+const bump=dept=>{if(TAB!=='d:'+dept)unseen[dept]=(unseen[dept]||0)+1};
 const onData=(d,c)=>{
  if(!d||typeof d!=='object'||typeof d.dev!=='string')return;
  const who=String(d.who||'担当者未入力').slice(0,40);d.who=who;
@@ -236,15 +268,17 @@ const onData=(d,c)=>{
  let e=F.find(f=>f.dev===d.dev);
  if(d.t==='snap'&&Array.isArray(d.items)){
   const items=d.items.map(r=>toItem(r,d,d.mins||{}));
-  for(const i of items)if(i.qty!==null&&!(keyOf(i)in lastAt))lastAt[keyOf(i)]=+d.at||Date.now();
+  for(const i of items)if(i.qty!==null){const k=keyOf(i);if(!(k in lastAt))lastAt[k]=+d.at||Date.now();
+   const old=e&&e.items.find(x=>keyOf(x)===k);if(e&&(!old||old.qty!==i.qty)){lastAt[k]=Date.now();fresh.set(k,Date.now());bump(i.dept)}}
   if(e){e.items=items;e.who=who;e.at=Date.now()}else F.push({name:'ライブ受信',who,dev:d.dev,live:true,at:Date.now(),items})}
  else if(d.t==='cnt'&&Array.isArray(d.item)){
   const it=toItem(d.item,d,null),k=keyOf(it);
   if(!e){e={name:'ライブ受信',who,dev:d.dev,live:true,at:Date.now(),items:[]};F.push(e)}
   const ex=e.items.find(i=>keyOf(i)===k);if(ex){it.min=ex.min;Object.assign(ex,it)}else e.items.push(it);
-  lastAt[k]=Date.now();fresh.set(k,Date.now())}
+  lastAt[k]=Date.now();fresh.set(k,Date.now());bump(it.dept)}
  else return;
  saveSoon();renderSoon()};
+const loadScript=src=>new Promise((ok,ng)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=ng;document.head.appendChild(s)});
 let peer=null,retry=null;
 const start=async()=>{
  try{if(!window.Peer&&!window.peerjs)await loadScript('lib/peerjs.min.js');if(!window.qrcode)await loadScript('lib/qrcode.js')}catch(e){st('読み込みに失敗しました。ネット接続を確認してください',false);return}
@@ -254,16 +288,10 @@ const start=async()=>{
  peer=new P('tana-'+room.toLowerCase());
  peer.on('open',()=>st('受信中',true));
  peer.on('connection',c=>{c.on('open',()=>{try{c.send({t:'hello'})}catch(e){}});c.on('data',d=>onData(d,c));
-  c.on('close',()=>{const d=devs.get(c._dev);if(d){d.on=false;renderDevs()}})});
+  c.on('close',()=>{const d=devs.get(c._dev);if(d){d.on=false;renderSoon()}})});
  peer.on('disconnected',()=>{st('再接続中…',false);try{peer.reconnect()}catch(e){}});
- peer.on('error',e=>{if(e.type==='unavailable-id'){st('このコードは別のタブ・別のPCで受信中です。そちらを閉じてから再読み込みしてください',false);return}
+ peer.on('error',e=>{if(e.type==='unavailable-id'){st('このコードは別のタブ・別のPCで受信中です',false);return}
   if(e.type==='peer-unavailable')return;st('つながっていません（自動で再試行します）',false);clearTimeout(retry);retry=setTimeout(start,6000)})};
-const loadScript=src=>new Promise((ok,ng)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=ng;document.head.appendChild(s)});
-const renderLive=()=>{
- const ds=[...new Set(M.map(m=>m.dept))],hasP=M.some(m=>m.price>0),now=Date.now();
- $('#dgrid').innerHTML=ds.map(d=>{const a=M.filter(m=>m.dept===d),c=a.filter(m=>m.qty!==null).sort((x,y)=>(lastAt[keyOf(y)]||0)-(lastAt[keyOf(x)]||0)),net=a.reduce((s,m)=>s+m.amt,0);
-  return`<section class="dcard"><h3><span>${esc(d)}</span><span class="note num">${c.length}/${a.length}品目${hasP?`　<span class="${net<0?'bad':''}">${yen(net)}</span>`:''}</span></h3><ol>${c.length?c.slice(0,60).map(m=>{const k=keyOf(m),f=fresh.get(k);
-   return`<li class="${f&&now-f<3000?'new':''}"><span>${esc(m.name)}</span><span class="num"><b>${m.qty}</b>　<span class="${m.diff?'bad':'ok'}">${m.diff===0?'一致':(m.diff>0?'+':'')+m.diff}</span></span><span class="s">${m.by.map(b=>`${esc(b.who)} ${b.q}`).join('、')}${lastAt[k]?'　'+ago(lastAt[k]):''}</span></li>`}).join('')+(c.length>60?`<li class="s">ほか${c.length-60}件</li>`:''):'<li class="s">まだ届いていません</li>'}</ol></section>`}).join('')};
 start();
 render();
 }
