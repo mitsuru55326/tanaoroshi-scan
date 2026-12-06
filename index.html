@@ -52,6 +52,7 @@ section{padding-top:16px}
 <header><h1>棚卸しスキャン</h1><span class="note" id="dataNote"></span><span class="live" id="live" hidden></span></header>
 <nav role="tablist">
 <button role="tab" data-v="count" aria-selected="true">数える</button>
+<button role="tab" data-v="reg">登録</button>
 <button role="tab" data-v="data">品目データ</button>
 <button role="tab" data-v="result">結果</button>
 </nav>
@@ -116,6 +117,20 @@ th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertic
 td.r,th.r{text-align:right;white-space:nowrap}
 .danger{color:var(--bad);border-color:var(--bad)}
 </style>
+<section id="v-reg" hidden>
+<p class="note" style="margin:0">初めての棚卸しや新商品のときに使います。バーコードを読んで品名を入れると、品目データに登録されます。数量も入れれば、そのまま今回の棚卸しの数になります。</p>
+<div class="row" style="flex-wrap:nowrap;margin-top:8px"><div><div class="lbl">登録する部門</div><select id="rdept"></select></div><button type="button" id="rAddDept" style="flex:0 0 auto;align-self:flex-end">＋部門</button></div>
+<form id="rdeptF" class="row" style="flex-wrap:nowrap;margin-top:8px" hidden><input id="rdeptNm" placeholder="新しい部門名"><button class="pri" style="flex:0 0 auto">追加</button></form>
+<div class="lbl">バーコードを読む（または番号・品名を入力）</div>
+<form id="regF" class="row" style="flex-wrap:nowrap"><input id="rscan" autocomplete="off" enterkeyhint="go" placeholder="読み取り／入力して Enter"><button type="button" id="rcam" style="flex:0 0 auto">カメラ</button></form>
+<div class="row" style="margin-top:8px"><button type="button" id="rnocode">バーコードのない品を登録</button></div>
+<label class="note" style="display:block;margin-top:8px"><input type="checkbox" id="rcont" style="width:auto;min-height:0;vertical-align:middle"> 登録したら、すぐ次のカメラを開く</label>
+<div class="msg" id="rmsg" role="status"></div>
+<div id="rform"></div>
+<div class="lbl" id="rhead">この部門の品目</div>
+<ul class="list" id="rlist"></ul>
+</section>
+
 <section id="v-data" hidden>
 <p style="margin:0">帳簿のExcel（.xlsx）かCSVを読み込みます。1行目が見出しで、品名の列が1つあれば使えます。部門・バーコード・品番・帳簿数・単価の列もあれば読み込みます。単価があると、差異を金額で見られます。</p>
 <div class="box">
@@ -134,6 +149,10 @@ td.r,th.r{text-align:right;white-space:nowrap}
 </div>
 <div class="lbl" style="margin-top:22px">いま入っている品目データ</div>
 <div id="dataSum" class="note"></div>
+<div class="lbl" style="margin-top:18px">品目マスタを書き出す</div>
+<p class="note" style="margin:0 0 8px">登録した品目と、今回数えた数を「次回の帳簿数」にしたExcel用ファイルです。次回はこのファイルを読み込めば、差異をきちんと出せます。</p>
+<div class="row"><button id="masterBtn">品目マスタを書き出す</button></div>
+<div class="msg" id="mmsg" role="status"></div>
 <div class="lbl" style="margin-top:18px">部門</div><ul class="list" id="deptList"></ul>
 <div class="row" style="margin-top:10px"><button id="clearCnt" class="danger">数量だけ全部消す</button></div>
 <p class="note" style="margin-top:22px">店長・PC用の<a href="admin.html">集計画面はこちら</a></p>
@@ -194,12 +213,13 @@ const hasPrice=()=>S.items.some(i=>+i.price>0);
 /* ---- tabs ---- */
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected',x===b));
- for(const v of['count','data','result'])$('#v-'+v).hidden=v!==b.dataset.v;
- if(b.dataset.v==='result')renderResult();if(b.dataset.v==='data')renderData();
+ for(const v of['count','reg','data','result'])$('#v-'+v).hidden=v!==b.dataset.v;
+ if(b.dataset.v==='reg')renderReg();if(b.dataset.v==='result')renderResult();if(b.dataset.v==='data')renderData();
 });
 
 /* ---- count view ---- */
 const fillDept=()=>{const ds=depts();if(!ds.includes(S.dept))S.dept=ds[0]||'';
+ $('#rdept').innerHTML=ds.length?ds.map(d=>`<option${d===S.dept?' selected':''}>${esc(d)}</option>`).join(''):'<option value="">（まず＋部門で作成）</option>';
  $('#dept').innerHTML=ds.map(d=>`<option${d===S.dept?' selected':''}>${esc(d)}</option>`).join('');
  $('#fdept').innerHTML='<option value="">全部門</option>'+ds.map(d=>`<option>${esc(d)}</option>`).join('')};
 $('#dept').onchange=e=>{stopTimer();S.dept=e.target.value;cur=null;save();renderCount()};
@@ -297,9 +317,10 @@ const openCam=async mode=>{camMode=mode;
   const hints=new Map();const F=ZXing.BarcodeFormat;
   hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128,F.CODE_39,F.ITF,F.QR_CODE]);
   reader=new ZXing.BrowserMultiFormatReader(hints,300);
-  $('#camBox').hidden=false;$('#camMsg').textContent=camMode==='room'?'店長の画面に出ているQRコードを写してください':S.plus1?'連続モード：読むたびに＋1します':'枠の中にバーコードを写してください';
+  $('#camBox').hidden=false;$('#camMsg').textContent=camMode==='reg'?'登録するバーコードを写してください':camMode==='room'?'店長の画面に出ているQRコードを写してください':S.plus1?'連続モード：読むたびに＋1します':'枠の中にバーコードを写してください';
   await reader.decodeFromConstraints({video:{facingMode:'environment'}},$('#vid'),res=>{
    if(!res)return;const code=res.getText(),now=Date.now();
+   if(camMode==='reg'){beep();closeCam();$('#rscan').value=code;regLookup(code);return}
    if(camMode==='room'){if(/^TANA-[A-Z0-9]{6}$/i.test(code)){beep();closeCam();setRoom(code.slice(5))}return}
    if(code===lastCode&&now-lastAt<1500)return;lastCode=code;lastAt=now;beep();
    if(S.plus1){lookup(code);const it=byCode.get(norm(code));$('#camMsg').textContent=it?`${it.name}：${S.counts[it.id]}個`:`登録のないコード ${code}`;if(!it)closeCam()}
@@ -403,6 +424,68 @@ $('#mergeF').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!
 $('#zeroBtn').onclick=e=>{const b=e.target,dept=$('#fdept').value;if(!dept){say('先に部門を1つ選んでください','#msg2');return}
  if(armed!==b){armed=b;b.textContent=`「${dept}」の未カウントを0にする（もう一度押す）`;setTimeout(()=>{armed=null;b.textContent='表示中の部門の「未カウント」を0として確定'},4000);return}
  armed=null;let n=0;for(const i of S.items)if(dOf(i)===dept&&!has(i.id)){S.counts[i.id]=0;n++}save();b.textContent='表示中の部門の「未カウント」を0として確定';say(`${n}品目を0にしました`,'#msg2');renderResult()};
+
+/* ---- registration ---- */
+const rsay=t=>{$('#rmsg').textContent=t};
+const eanCd=b=>{let s=0;for(let i=0;i<12;i++)s+=(+b[i])*(i%2?3:1);return String((10-s%10)%10)};
+const genCode=()=>{let c;do{const b='20'+String(Date.now()%1e8).padStart(8,'0')+String(Math.floor(Math.random()*100)).padStart(2,'0');c=b+eanCd(b)}while(byCode.has(c));return c};
+const addDept=nm=>{nm=nm.trim();if(!nm)return false;if(!depts().includes(nm))S.extra=[...(S.extra||[]),nm];stopTimer();S.dept=nm;save();return true};
+$('#rdept').onchange=e=>{stopTimer();S.dept=e.target.value;save();renderReg()};
+$('#rAddDept').onclick=()=>{$('#rdeptF').hidden=false;$('#rdeptNm').value='';$('#rdeptNm').focus()};
+$('#rdeptF').onsubmit=e=>{e.preventDefault();if(addDept($('#rdeptNm').value)){$('#rdeptF').hidden=true;rsay(`部門「${S.dept}」を追加しました`);renderReg();$('#rscan').focus()}};
+$('#rcam').onclick=()=>{if(!depts().length){rsay('先に「＋部門」で部門を作ってください');return}openCam('reg')};
+$('#regF').onsubmit=e=>{e.preventDefault();regLookup($('#rscan').value)};
+$('#rnocode').onclick=()=>{if(!depts().length){rsay('先に「＋部門」で部門を作ってください');return}regForm(null,genCode(),'',true)};
+const regLookup=raw=>{
+ const q=norm(raw);if(!q)return;
+ if(!depts().length){rsay('先に「＋部門」で部門を作ってください');return}
+ const it=byCode.get(q);if(it){regForm(it);rsay('登録済みの品目です。内容を直せます');return}
+ if(/^[0-9A-Za-z\-_.]+$/.test(q)){regForm(null,/^\d+$/.test(q)?q:'',/^\d+$/.test(q)?'':q);rsay('新しい品目です');return}
+ const w=String(raw).trim().toLowerCase(),hits=S.items.filter(i=>(i.name+' '+i.sku).toLowerCase().includes(w)).slice(0,20);
+ if(hits.length){rsay('同じ名前の品目があります。直すなら選び、新しく登録するなら一番下を押してください');
+  $('#rform').innerHTML='<ul class="list">'+hits.map(h=>`<li class="pick" data-id="${esc(h.id)}"><span class="t">${esc(h.name)}<br><span class="s">${esc(dOf(h))}　${esc(h.sku||h.code)}</span></span></li>`).join('')+'<li class="pick" data-new="1"><span class="t"><b>＋ 新しい品目として登録</b></span></li></ul>';
+  $('#rform').onclick=e=>{const li=e.target.closest('li.pick');if(!li)return;$('#rform').onclick=null;if(li.dataset.new)regForm(null,genCode(),'',true,String(raw).trim());else regForm(S.items.find(i=>i.id===li.dataset.id))};return}
+ regForm(null,genCode(),'',true,String(raw).trim());rsay('バーコードなしの新しい品目として登録します');
+};
+const regForm=(it,code,sku,gen,name)=>{
+ const isNew=!it,v=it||{code:code||'',sku:sku||'',name:name||'',price:'',dept:S.dept};
+ const q=it&&has(it.id)?S.counts[it.id]:'';
+ $('#rform').onclick=null;
+ $('#rform').innerHTML=`<div class="big"><div class="nm">${isNew?'新しい品目':'登録済みの品目を直す'}</div>
+ <div class="cd num">${v.code?esc(v.code):'バーコードなし'}${gen?'　（店舗コードを自動で付けました）':''}</div>
+ <div class="lbl">品名（必須）</div><input id="fNm" value="${esc(v.name)}" placeholder="例：くまぬいぐるみ S">
+ <div class="row"><div><div class="lbl">品番</div><input id="fSku" value="${esc(v.sku)}"></div><div><div class="lbl">単価（原価）</div><input id="fPr" class="num" inputmode="numeric" value="${esc(v.price||'')}"></div></div>
+ <div class="row"><div><div class="lbl">部門</div><select id="fDept">${depts().map(d=>`<option${d===(it?dOf(it):S.dept)?' selected':''}>${esc(d)}</option>`).join('')}</select></div><div><div class="lbl">今の数量（数えたら）</div><input id="fQty" class="num" inputmode="numeric" value="${esc(q)}"></div></div>
+ <div class="row" style="margin-top:12px"><button class="pri" id="fSave">${isNew?'登録して次へ':'保存'}</button><button id="fCancel">やめる</button>${isNew?'':'<button id="fDel" class="danger">削除</button>'}</div></div>`;
+ setTimeout(()=>{const n=$('#fNm');if(n){n.focus();n.select()}},50);
+ const done=()=>{$('#rform').innerHTML='';$('#rscan').value='';renderReg();if($('#rcont').checked)openCam('reg');else $('#rscan').focus()};
+ $('#fCancel').onclick=()=>{$('#rform').innerHTML='';$('#rscan').value='';rsay('');$('#rscan').focus()};
+ $('#fNm').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#fPr').focus()}};
+ $('#fSave').onclick=()=>{const nm=$('#fNm').value.trim();if(!nm){rsay('品名を入れてください');$('#fNm').focus();return}
+  const pr=+norm($('#fPr').value).replace(/[,¥￥円]/g,'')||0,qv=norm($('#fQty').value),dept=$('#fDept').value;
+  let t=it;if(isNew){t={id:'n'+Date.now()+Math.random().toString(36).slice(2,5),dept,code:v.code,sku:'',name:nm,book:0,price:pr,added:true};S.items.push(t)}
+  t.name=nm;t.sku=$('#fSku').value.trim();t.price=pr;t.dept=dept;S.dept=dept;
+  index();save();if(qv!=='')setCount(t,qv,'reg');else pushItem(t);
+  rsay(`「${nm}」を${isNew?'登録':'保存'}しました`);done()};
+ if(!isNew){let arm=false;$('#fDel').onclick=e=>{if(!arm){arm=true;e.target.textContent='本当に削除（もう一度押す）';setTimeout(()=>{arm=false;if(e.target.isConnected)e.target.textContent='削除'},4000);return}
+  S.items=S.items.filter(x=>x.id!==it.id);delete S.counts[it.id];S.log=S.log.filter(r=>r.id!==it.id);index();save();rsay(`「${it.name}」を削除しました`);done()}}
+};
+$('#rlist').onclick=e=>{const li=e.target.closest('li[data-id]');if(!li)return;const it=S.items.find(i=>i.id===li.dataset.id);if(it){regForm(it);window.scrollTo({top:0,behavior:'smooth'})}};
+const renderReg=()=>{fillDept();
+ const a=S.items.filter(i=>dOf(i)===S.dept),newer=[...a].reverse().sort((x,y)=>(y.added?1:0)-(x.added?1:0));
+ $('#rhead').textContent=S.dept?`「${S.dept}」の品目　${a.length}品目（今回登録 ${a.filter(i=>i.added).length}）`:'部門がまだありません';
+ $('#rlist').innerHTML=a.length?newer.slice(0,60).map(i=>`<li class="pick" data-id="${esc(i.id)}"><span class="t">${esc(i.name)}<br><span class="s">${esc(i.code||'バーコードなし')}${i.sku?'　'+esc(i.sku):''}${+i.price?'　'+yen(+i.price):''}${i.added?'　今回登録':''}</span></span><span class="num">${has(i.id)?esc(S.counts[i.id]):'—'}</span></li>`).join('')+(a.length>60?`<li class="s">ほか${a.length-60}品目</li>`:''):'<li class="s">まだありません。バーコードを読んで登録してください。</li>'};
+
+/* ---- master export ---- */
+$('#masterBtn').onclick=async()=>{
+ if(!S.items.length){$('#mmsg').textContent='品目がありません';return}
+ const q=v=>{v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+ const rows=[['部門','JAN','品番','品名','帳簿数','単価']].concat(S.items.map(i=>[dOf(i),i.code||'',i.sku||'',i.name,has(i.id)?S.counts[i.id]:(+i.book||0),+i.price||'']));
+ const d=new Date(),nm=`品目マスタ_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.csv`;
+ const f=new File(['﻿'+rows.map(r=>r.map(q).join(',')).join('\r\n')],nm,{type:'text/csv'});
+ try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:nm});$('#mmsg').textContent='書き出しました';return}}catch(e){if(e.name==='AbortError')return}
+ const u=URL.createObjectURL(f),a=document.createElement('a');a.href=u;a.download=nm;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);
+ $('#mmsg').textContent='保存しました（ダウンロードフォルダ）。数えていない品目は、元の帳簿数のままです'};
 
 /* ---- live link to manager (PeerJS) ---- */
 let peer=null,conn=null,retry=null,snapT=null,snapEvery=null;

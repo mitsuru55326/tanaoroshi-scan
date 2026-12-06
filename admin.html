@@ -208,11 +208,12 @@ const renderAll=()=>{
  ${top.map(m=>`<tr class="go" data-t="d:${esc(m.dept)}"><td>${esc(m.name)}<br><span class="note">${esc(m.sku||m.code)}</span></td><td>${esc(m.dept)}</td><td class="r num">${m.book}</td><td class="r num">${m.qty}</td><td class="r num bad">${(m.diff>0?'+':'')+m.diff}</td>${hasP?`<td class="r num">${m.price?yen(m.amt):''}</td>`:''}<td class="note">${m.by.map(b=>`${esc(b.who)} ${b.q}`).join('、')}</td></tr>`).join('')}</table></div>`:'<p class="note">差異のある品目はまだありません。</p>'}
  <h2>確定データを取り出す</h2>
  <p class="note" style="margin-top:0">数量は全員分を足した値です。同じ品目を複数人が数えた場合は、各部門タブの「複数人が数えた品目」で、同じ棚を重複して数えていないか確認してください。</p>
- <div class="bar2"><button class="pri" id="dl">確定CSVを保存（Excelで開ける）</button><button id="cp">Excel貼り付け用にコピー</button></div>
+ <div class="bar2"><button class="pri" id="dl">確定CSVを保存（Excelで開ける）</button><button id="cp">Excel貼り付け用にコピー</button><button id="mst">品目マスタを書き出す（次回の帳簿用）</button></div>
+ <p class="note">品目マスタは、全員が登録した品目をまとめ、今回数えた数を次回の帳簿数にしたファイルです。スマホの「品目データ」で読み込めば、次回はそのまま差異を出せます。</p>
  <div class="note" id="msg2" role="status"></div>`;
 };
 $('#pAll').addEventListener('click',e=>{const r=e.target.closest('tr.go');if(r){setTab(r.dataset.t);return}
- if(e.target.id==='dl')dlCSV();if(e.target.id==='cp')copyTSV()});
+ if(e.target.id==='dl')dlCSV();if(e.target.id==='mst')dlMaster();if(e.target.id==='cp')copyTSV()});
 
 /* ---- panel: dept ---- */
 const renderDept=()=>{const d=TAB.slice(2),a=M.filter(m=>m.dept===d),x=stat(a),hasP=M.some(m=>m.price>0),T=timeBy(),now=Date.now();
@@ -251,6 +252,10 @@ const table=sep=>{const qq=v=>{v=String(v??'');return sep===','&&/[",\n]/.test(v
  return out.map(r=>r.map(qq).join(sep)).join('\r\n')};
 const dlCSV=()=>{const d=new Date(),u=URL.createObjectURL(new Blob(['﻿'+table(',')],{type:'text/csv'})),a=document.createElement('a');
  a.href=u;a.download=`棚卸し確定_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('保存しました','#msg2')};
+const dlMaster=()=>{const q=v=>{v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+ const rows=[['部門','JAN','品番','品名','帳簿数','単価']].concat(M.map(m=>[m.dept,m.code,m.sku,m.name,m.qty===null?m.book:m.qty,m.price||'']));
+ const d=new Date(),u=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'})),a=document.createElement('a');
+ a.href=u;a.download=`品目マスタ_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('品目マスタを保存しました。数えていない品目は元の帳簿数のままです','#msg2')};
 const copyTSV=async()=>{try{await navigator.clipboard.writeText(table('\t'));say('コピーしました。Excelの左上のセルに貼り付けてください','#msg2')}catch(e){say('コピーできませんでした','#msg2')}};
 
 /* ---- live receive (PeerJS) ---- */
