@@ -86,9 +86,10 @@ section{padding-top:16px}
 <div class="camBar"><p id="camMsg">枠の中にバーコードを写してください</p><button id="camClose">閉じる</button></div></div>
 <section id="v-count">
 <div class="row">
-<div><div class="lbl">部門</div><select id="dept"></select></div>
+<div><div class="lbl">部門</div><div class="row" style="flex-wrap:nowrap"><select id="dept"></select><button type="button" id="addDeptBtn" style="flex:0 0 auto" aria-label="部門を追加">＋部門</button></div></div>
 <div><div class="lbl">作業時間（この部門）</div><div class="row" style="flex-wrap:nowrap"><span class="timer num" id="tm">0:00:00</span><button id="tmBtn">開始</button></div></div>
 </div>
+<form id="deptF" class="row" style="flex-wrap:nowrap;margin-top:8px" hidden><input id="deptNm" placeholder="新しい部門名（例：雑貨・季節品）"><button class="pri" style="flex:0 0 auto">追加</button><button type="button" id="deptCancel" style="flex:0 0 auto">やめる</button></form>
 <div class="lbl" id="prog"></div><div class="bar"><i id="progBar" style="width:0"></i></div>
 <div class="lbl">バーコード または 品名・品番で検索</div>
 <form id="scanF" class="row" style="flex-wrap:nowrap">
@@ -132,6 +133,7 @@ td.r,th.r{text-align:right;white-space:nowrap}
 </div>
 <div class="lbl" style="margin-top:22px">いま入っている品目データ</div>
 <div id="dataSum" class="note"></div>
+<div class="lbl" style="margin-top:18px">部門</div><ul class="list" id="deptList"></ul>
 <div class="row" style="margin-top:10px"><button id="clearCnt" class="danger">数量だけ全部消す</button></div>
 <p class="note" style="margin-top:22px">店長・PC用の<a href="admin.html">集計画面はこちら</a></p>
 </section>
@@ -168,12 +170,12 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=s=>String(s??'').replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/\s+/g,'').trim();
 const KEY='tana-v1';
-let S={items:[],counts:{},log:[],times:{},run:null,dept:'',plus1:false,sample:false,who:''};
+let S={items:[],counts:{},log:[],times:{},run:null,dept:'',plus1:false,sample:false,who:'',extra:[]};
 try{const v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&v.items)S=Object.assign(S,v)}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let byCode=new Map(),cur=null;
 const index=()=>{byCode=new Map();for(const it of S.items){if(it.code)byCode.set(norm(it.code),it);if(it.sku&&!byCode.has(norm(it.sku)))byCode.set(norm(it.sku),it)}};
-const depts=()=>[...new Set(S.items.map(i=>i.dept||'（部門なし）'))];
+const depts=()=>[...new Set([...S.items.map(i=>i.dept||'（部門なし）'),...(S.extra||[])])];
 const dOf=it=>it.dept||'（部門なし）';
 const has=id=>Object.prototype.hasOwnProperty.call(S.counts,id);
 const yen=n=>(n<0?'-':'')+'¥'+Math.abs(Math.round(n)).toLocaleString();
@@ -194,6 +196,11 @@ const fillDept=()=>{const ds=depts();if(!ds.includes(S.dept))S.dept=ds[0]||'';
  $('#fdept').innerHTML='<option value="">全部門</option>'+ds.map(d=>`<option>${esc(d)}</option>`).join('')};
 $('#dept').onchange=e=>{stopTimer();S.dept=e.target.value;cur=null;save();renderCount()};
 $('#plus1').onchange=e=>{S.plus1=e.target.checked;save()};
+$('#addDeptBtn').onclick=()=>{$('#deptF').hidden=false;$('#deptNm').value='';$('#deptNm').focus()};
+$('#deptCancel').onclick=()=>{$('#deptF').hidden=true};
+$('#deptF').onsubmit=e=>{e.preventDefault();const nm=$('#deptNm').value.trim();if(!nm)return;
+ if(depts().includes(nm)){say(`「${nm}」はすでにあります`)}else{S.extra=[...(S.extra||[]),nm];say(`部門「${nm}」を追加しました`)}
+ stopTimer();S.dept=nm;cur=null;save();$('#deptF').hidden=true;renderCount();$('#scan').focus()};
 const fmt=ms=>{const s=Math.floor(ms/1000);return`${Math.floor(s/3600)}:${String(Math.floor(s/60)%60).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`};
 const elapsed=d=>(S.times[d]||0)+(S.run&&S.run.d===d?Date.now()-S.run.t:0);
 const stopTimer=()=>{if(S.run){S.times[S.run.d]=(S.times[S.run.d]||0)+Date.now()-S.run.t;S.run=null;save()}};
@@ -208,7 +215,7 @@ const showItem=it=>{cur=it;if(dOf(it)!==S.dept){S.dept=dOf(it);fillDept()}render
 
 const lookup=raw=>{
  const q=norm(raw);if(!q)return;
- if(!S.items.length){say('先に「品目データ」タブで品目を読み込んでください');return}
+ if(!S.items.length&&!depts().length){say('先に「品目データ」タブで品目を読み込むか、「＋部門」で部門を作ってください');return}
  const it=byCode.get(q);
  if(it){
   if(S.plus1){setCount(it,(S.counts[it.id]||0)+1,'scan');say(`${it.name}：＋1`)}
@@ -222,19 +229,22 @@ const lookup=raw=>{
  if(hits.length){say(`${hits.length===30?'30件以上':hits.length+'件'}見つかりました。選んでください`);
   $('#hits').innerHTML=hits.map(h=>`<li class="pick" data-id="${esc(h.id)}"><span class="t">${esc(h.name)}<br><span class="s">${esc(dOf(h))}　${esc(h.sku||h.code)}</span></span><span class="num">${has(h.id)?esc(S.counts[h.id]):'—'}</span></li>`).join('');return}
  $('#hits').innerHTML='';cur=null;
- $('#cur').innerHTML=`<div class="big"><div class="nm">登録のないコードです</div><div class="cd num">${esc(q)}</div>
- <div class="lbl">品名を入れると「${esc(S.dept)}」に追加して数えられます</div><div class="row" style="flex-wrap:nowrap"><input id="newNm" placeholder="品名"><button class="pri" id="addBtn" style="flex:0 0 auto">追加</button></div></div>`;
+ const isCode=/^[0-9A-Za-z\-_.]+$/.test(q);
+ $('#cur').innerHTML=`<div class="big"><div class="nm">${isCode?'登録のないコードです':'見つからない品目です'}</div>${isCode?`<div class="cd num">${esc(q)}</div>`:''}
+ <div class="lbl">「${esc(S.dept)}」に新しい品目として追加できます</div>
+ <input id="newNm" placeholder="品名" value="${isCode?'':esc(String(raw).trim())}">
+ <div class="row" style="flex-wrap:nowrap;margin-top:8px"><input id="newPr" class="num" inputmode="numeric" placeholder="単価（わかれば）"><button class="pri" id="addBtn" style="flex:0 0 auto">追加</button></div></div>`;
  $('#addBtn').onclick=()=>{const nm=$('#newNm').value.trim();if(!nm)return;
-  const it={id:'n'+Date.now(),dept:S.dept,code:/^\d+$/.test(q)?q:'',sku:/^\d+$/.test(q)?'':q,name:nm,book:0,added:true};
+  const it={id:'n'+Date.now(),dept:S.dept,code:/^\d+$/.test(q)?q:'',sku:isCode&&!/^\d+$/.test(q)?q:'',name:nm,book:0,price:+norm($('#newPr').value).replace(/[,¥￥円]/g,'')||0,added:true};
   S.items.push(it);index();save();$('#scan').value='';say(`「${nm}」を追加しました`);showItem(it)};
- say('品目データにないコードです');
+ say(isCode?'品目データにないコードです':'その名前の品目はありません');
 };
 $('#scanF').onsubmit=e=>{e.preventDefault();lookup($('#scan').value)};
 $('#hits').onclick=e=>{const li=e.target.closest('li[data-id]');if(!li)return;const it=S.items.find(i=>i.id===li.dataset.id);
  if(it){$('#hits').innerHTML='';$('#scan').value='';say('');showItem(it);setTimeout(()=>$('#qIn')?.select(),50)}};
 
 const renderCur=()=>{
- if(!cur){$('#cur').innerHTML=S.items.length?'':'<div class="empty">品目データがまだありません。<br>「品目データ」タブで読み込むか、サンプルで試してください。</div>';return}
+ if(!cur){$('#cur').innerHTML=!depts().length?'<div class="empty">品目データがまだありません。<br>「品目データ」タブで読み込むか、サンプルで試してください。<br>品目データなしで始めるなら「＋部門」で部門を作ってください。</div>':!S.items.some(i=>dOf(i)===S.dept)?`<div class="empty">「${esc(S.dept)}」にはまだ品目がありません。<br>バーコードを読むか品名を入れると、この部門に追加できます。</div>`:'';return}
  const it=cur,q=has(it.id)?S.counts[it.id]:'',d=q===''?null:q-(+it.book||0);
  $('#cur').innerHTML=`<div class="big"><div class="nm">${esc(it.name)}</div><div class="cd">${esc(dOf(it))}　${esc([it.sku,it.code].filter(Boolean).join(' / '))}</div>
  <div class="qty"><button id="mn" aria-label="1減らす">−</button><input id="qIn" class="num" inputmode="numeric" pattern="[0-9]*" value="${esc(q)}" placeholder="実数" aria-label="実数"><button id="pl" aria-label="1増やす">＋</button></div>
@@ -326,7 +336,7 @@ $('#applyBtn').onclick=()=>{
  if(m.name<0){$('#mapInfo').textContent='品名の列を選んでください';return}
  const g=(r,k)=>m[k]<0?'':String(r[m[k]]??'').trim();
  S.items=raw.slice(1).map((r,i)=>({id:'i'+i,dept:g(r,'dept'),code:norm(g(r,'code')),sku:g(r,'sku'),name:g(r,'name'),book:+norm(g(r,'book')).replace(/,/g,'')||0,price:+norm(g(r,'price')).replace(/[,¥￥円]/g,'')||0})).filter(x=>x.name);
- S.counts={};S.log=[];S.times={};S.run=null;S.sample=false;cur=null;index();save();
+ S.counts={};S.log=[];S.times={};S.run=null;S.sample=false;S.extra=[];cur=null;index();save();
  $('#mapBox').hidden=true;$('#paste').value='';renderData();renderCount();
 };
 $('#sampleBtn').onclick=()=>{
@@ -334,13 +344,15 @@ $('#sampleBtn').onclick=()=>{
  const rows=[['部門','JAN','品番','品名','帳簿数','原価']];const PR=[60,180,220,150,450,1200,480,1500,1800,900,600,350,1400,800,450,250];let n=1;
  for(const[d,a]of Object.entries(P))a.forEach((nm,i)=>rows.push([d,i%3===2?'':'49000000'+String(n).padStart(5,'0'),'S-'+String(n++).padStart(4,'0'),nm,String(3+(n*7)%15),String(PR[(n-2)%PR.length])]));
  raw=rows;const h=rows[0];S.items=rows.slice(1).map((r,i)=>({id:'i'+i,dept:r[0],code:r[1],sku:r[2],name:r[3],book:+r[4],price:+r[5]}));
- S.counts={};S.log=[];S.times={};S.run=null;S.sample=true;cur=null;index();save();renderData();renderCount();
+ S.counts={};S.log=[];S.times={};S.run=null;S.sample=true;S.extra=[];cur=null;index();save();renderData();renderCount();
  $('#dataSum').textContent+='　サンプルを入れました。「数える」タブで「4900000000001」（バーコード）や「くま」（品名）と入力して試せます。';
 };
 let armed=null;
 $('#clearCnt').onclick=e=>{const b=e.target;if(armed!==b){armed=b;b.textContent='本当に消す（もう一度押す）';setTimeout(()=>{armed=null;b.textContent='数量だけ全部消す'},4000);return}
  armed=null;stopTimer();S.counts={};S.log=[];S.times={};save();b.textContent='数量だけ全部消す';renderData();renderCount()};
+$('#deptList').onclick=e=>{const b=e.target.closest('button[data-del]');if(!b)return;S.extra=(S.extra||[]).filter(d=>d!==b.dataset.del);if(S.dept===b.dataset.del)S.dept='';save();renderData();renderCount()};
 const renderData=()=>{const ds=depts();
+ $('#deptList').innerHTML=ds.length?ds.map(d=>{const n=S.items.filter(i=>dOf(i)===d).length;return`<li><span class="t">${esc(d)}<br><span class="s">${n}品目</span></span>${n?'':`<button data-del="${esc(d)}">削除</button>`}</li>`}).join('')+'<li class="s">部門は「数える」タブの「＋部門」で増やせます。品目のない部門だけ削除できます。</li>':'<li class="s">まだありません</li>';
  $('#dataSum').textContent=S.items.length?`${S.items.length.toLocaleString()}品目／${ds.length}部門（${ds.map(d=>`${d} ${S.items.filter(i=>dOf(i)===d).length}`).join('、')}）　バーコードあり ${S.items.filter(i=>i.code).length}品目　単価あり ${S.items.filter(i=>+i.price>0).length}品目`:'まだ読み込んでいません'};
 
 /* ---- results ---- */
