@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>棚卸し 集計</title>
+<link rel="icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Manrope:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 店長の集計台。落ち着いて、数字が主役
+   IDEA: 棚卸し差異報告書。いちばん上に損失額、その下に調べる順番
+   PICTURE: 不足・過剰金額の大きな数字と、部門別の差異バー
+   COLOUR/TYPE: スマホ版と同じ白＋インク、黄色は合計の損失額だけ
+   LAYOUT: PC幅で2カラム、狭い画面では1カラム */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef1f4);--sub:light-dark(#5b6670,#9aa6b1);--line:light-dark(#e3e7eb,#2a323a);--card:light-dark(#f5f7f9,#182027);--hi:#ffd84a;--bad:light-dark(#c2361f,#ff7b63);--ok:light-dark(#1d7a4c,#5fd39a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.num{font-family:Manrope,"Noto Sans JP",sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;font-size:15px;color:inherit;min-height:40px;border-radius:9px;border:1px solid var(--line);background:var(--card);padding:0 14px}
+button{cursor:pointer;font-weight:500}button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+input,select{background:var(--bg);padding:6px 10px}
+:focus-visible{outline:3px solid var(--hi);outline-offset:2px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(3vw,14px) 60px}
+h1{font-size:26px;margin:22px 0 2px}h2{font-size:17px;margin:28px 0 8px}
+.note{font-size:13px;color:var(--sub)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:500;color:var(--sub);font-size:13px}
+.r{text-align:right;white-space:nowrap}.bad{color:var(--bad);font-weight:700}.ok{color:var(--ok)}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.drop{display:block;border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;margin-top:14px;cursor:pointer}
+.drop.on{border-color:var(--ink);background:var(--card)}
+.files{list-style:none;padding:0;margin:10px 0 0;display:flex;flex-wrap:wrap;gap:8px}
+.files li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 6px 6px 12px;display:flex;gap:8px;align-items:center;font-size:13px}
+.files button{min-height:30px;padding:0 8px;font-size:13px}
+</style>
+<div class="wrap">
+<h1>棚卸し 集計</h1>
+<p class="note" style="margin:0">スマホの「店長に送る」で届いたCSVを、ここにまとめて入れてください。データはこのPCの中だけで処理されます。</p>
+<label class="drop" id="drop"><b>CSVファイルをここにドラッグ</b>（複数まとめてOK）<br><span class="note">またはクリックして選ぶ</span><input type="file" id="fi" accept=".csv" multiple hidden></label>
+<ul class="files" id="files"></ul>
+<div class="note" id="msg" role="status" style="margin-top:6px"></div>
+
+<style>
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:20px}
+.kpi div{background:var(--card);border-radius:12px;padding:14px}
+.kpi b{display:block;font-size:clamp(24px,3vw,32px);line-height:1.15;font-weight:800}
+.kpi .main{background:var(--hi);color:#101418}
+.kpi .main .note{color:#3a3a2a}
+.cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;min-width:60px}
+.bar i{display:block;height:100%;background:var(--ink)}
+.dbar{display:flex;align-items:center;gap:6px}
+.dbar i{display:block;height:10px;border-radius:3px;background:var(--bad)}
+.dbar i.p{background:var(--ok)}
+</style>
+<div id="dash" hidden>
+<div class="kpi">
+<div class="main"><span class="note">差異金額（合計）</span><b class="num" id="kNet"></b><span class="note" id="kSplit"></span></div>
+<div><span class="note">進捗</span><b class="num" id="kProg"></b><span class="note" id="kProgN"></span></div>
+<div><span class="note">差異のある品目</span><b class="num" id="kDiff"></b><span class="note" id="kDiffN"></span></div>
+<div><span class="note">作業時間（全員の合計）</span><b class="num" id="kTime"></b><span class="note" id="kTimeN"></span></div>
+</div>
+<div class="cols">
+<div><h2>部門別</h2><div class="scroll"><table id="tDept"></table></div></div>
+<div><h2>担当者別</h2><div class="scroll"><table id="tWho"></table></div></div>
+</div>
+
+<h2>品目一覧</h2>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<select id="flt"><option value="diff">差異がある品目（金額の大きい順）</option><option value="dup">複数人が数えた品目</option><option value="todo">誰も数えていない品目</option><option value="all">全部</option></select>
+<select id="fd"></select>
+<input id="q" placeholder="品名・品番・バーコードで検索" style="flex:1 1 220px">
+</div>
+<p class="note" id="fltNote"></p>
+<div class="scroll"><table id="tItems"></table></div>
+
+<h2>確定データを取り出す</h2>
+<p class="note" style="margin-top:0">数量は全員分を足した値です。同じ棚を2人で数えていないか、「複数人が数えた品目」で確認してから取り出してください。</p>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<button class="pri" id="dl">確定CSVを保存（Excelで開ける）</button>
+<button id="cp">Excel貼り付け用にコピー</button>
+<button id="clr">取り込んだファイルを全部消す</button>
+</div>
+<div class="note" id="msg2" role="status" style="margin-top:6px"></div>
+</div>
+<div id="empty" class="note" style="padding:40px 0;text-align:center">まだファイルがありません。</div>
+<p class="note" style="margin-top:40px"><a href="./">スマホ用の棚卸しアプリへ</a></p>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s??'').replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/\s+/g,'').trim();
+const yen=n=>(n<0?'-':n>0?'+':'')+'¥'+Math.abs(Math.round(n)).toLocaleString();
+const hm=m=>`${Math.floor(m/60)}時間${String(Math.round(m%60)).padStart(2,'0')}分`;
+const KEY='tana-admin-v1';
+let F=[];try{F=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(F))}catch(e){say('ファイルが大きく、このPCに保存しきれませんでした。画面を閉じると消えます')}};
+const say=(t,el='#msg')=>{$(el).textContent=t};
+
+const parseText=t=>{const sep=t.includes('\t')&&!t.split('\n')[0].includes(',')?'\t':',';const rows=[];let row=[],f='',q=false;
+ for(let i=0;i<t.length;i++){const c=t[i];
+  if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+  else if(c==='"')q=true;else if(c===sep){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}
+ if(f!==''||row.length){row.push(f);rows.push(row)}
+ return rows.filter(r=>r.some(x=>String(x).trim()!==''))};
+const decode=buf=>{try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){return new TextDecoder('shift_jis').decode(buf)}};
+const hash=s=>{let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return h};
+
+const addFiles=async list=>{let added=0,skip=[];
+ for(const f of list){
+  try{const txt=decode(await f.arrayBuffer()).replace(/^﻿/,''),rows=parseText(txt),h=rows[0].map(x=>String(x).trim());
+   const ix=n=>h.indexOf(n),need=['部門','品名','帳簿数','実数'];
+   if(need.some(n=>ix(n)<0)){skip.push(`${f.name}（棚卸しアプリのCSVではありません）`);continue}
+   const hh=hash(txt);if(F.some(x=>x.hash===hh)){skip.push(`${f.name}（同じファイルを読み込み済み）`);continue}
+   const g=(r,n)=>ix(n)<0?'':String(r[ix(n)]??'').trim();
+   const items=rows.slice(1).map(r=>({dept:g(r,'部門'),code:norm(g(r,'バーコード')),sku:g(r,'品番'),name:g(r,'品名'),price:+g(r,'単価').replace(/,/g,'')||0,book:+g(r,'帳簿数')||0,qty:g(r,'実数')===''?null:+g(r,'実数')||0,min:+g(r,'作業時間(分)')||0,who:g(r,'担当者')}));
+   const who=(items.find(i=>i.who)||{}).who||f.name.replace(/\.csv$/i,'');
+   F.push({name:f.name,who,hash:hh,at:Date.now(),items});added++
+  }catch(e){skip.push(`${f.name}（読めませんでした）`)}
+ }
+ save();say(`${added}件を取り込みました`+(skip.length?`。取り込まなかったもの：${skip.join('、')}`:''));render()};
+const drop=$('#drop');
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('on')};drop.ondragleave=()=>drop.classList.remove('on');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('on');addFiles([...e.dataTransfer.files])};
+$('#fi').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
+$('#files').onclick=e=>{const b=e.target.closest('button[data-i]');if(!b)return;F.splice(+b.dataset.i,1);save();render()};
+
+let M=[];
+const keyOf=i=>i.code?'c:'+i.code:i.sku?'s:'+i.sku:'n:'+i.dept+'|'+i.name;
+const merge=()=>{const map=new Map();
+ for(const f of F)for(const i of f.items){const k=keyOf(i);let m=map.get(k);
+  if(!m){m={...i,by:[],qty:null};map.set(k,m)}
+  if(!m.price&&i.price)m.price=i.price;
+  if(i.qty!==null){m.qty=(m.qty||0)+i.qty;m.by.push({who:f.who,q:i.qty})}}
+ M=[...map.values()].map(m=>({...m,diff:m.qty===null?null:m.qty-m.book,amt:m.qty===null?0:(m.qty-m.book)*m.price}));
+};
+const timeBy=()=>{const t={};for(const f of F){const seen={};for(const i of f.items)if(!(i.dept in seen))seen[i.dept]=i.min;
+ for(const[d,m]of Object.entries(seen)){t[f.who]=t[f.who]||{total:0,depts:{}};t[f.who].total+=m;t[f.who].depts[d]=(t[f.who].depts[d]||0)+m}}return t};
+
+const render=()=>{
+ $('#files').innerHTML=F.map((f,i)=>`<li><span><b>${esc(f.who)}</b>　<span class="note">${f.items.filter(x=>x.qty!==null).length}品目入力</span></span><button data-i="${i}" aria-label="${esc(f.name)}を外す">外す</button></li>`).join('');
+ $('#dash').hidden=!F.length;$('#empty').hidden=!!F.length;if(!F.length)return;
+ merge();const T=timeBy();
+ const done=M.filter(m=>m.qty!==null),dif=done.filter(m=>m.diff!==0),short=M.reduce((a,m)=>a+Math.min(0,m.amt),0),over=M.reduce((a,m)=>a+Math.max(0,m.amt),0);
+ const totalMin=Object.values(T).reduce((a,t)=>a+t.total,0),hasP=M.some(m=>m.price>0);
+ $('#kNet').textContent=hasP?yen(short+over):'単価なし';$('#kNet').className='num';
+ $('#kSplit').textContent=hasP?`不足 ${yen(short)}／過剰 ${yen(over)}`:'スマホ側で単価の列を読み込むと出ます';
+ $('#kProg').textContent=Math.round(done.length/Math.max(1,M.length)*100)+'%';$('#kProgN').textContent=`${done.length.toLocaleString()} / ${M.length.toLocaleString()}品目`;
+ $('#kDiff').textContent=dif.length.toLocaleString();$('#kDiffN').textContent=`数えた品目の${Math.round(dif.length/Math.max(1,done.length)*100)}%`;
+ $('#kTime').textContent=hm(totalMin);$('#kTimeN').textContent=`${Object.keys(T).length}人分`;
+ const ds=[...new Set(M.map(m=>m.dept))];
+ const maxAbs=Math.max(1,...ds.map(d=>Math.abs(M.filter(m=>m.dept===d).reduce((a,m)=>a+m.amt,0))));
+ $('#tDept').innerHTML='<tr><th>部門</th><th>進捗</th><th class="r">差異品目</th><th>差異金額</th><th class="r">作業時間</th></tr>'+ds.map(d=>{
+  const a=M.filter(m=>m.dept===d),c=a.filter(m=>m.qty!==null),net=a.reduce((s,m)=>s+m.amt,0),mins=Object.values(T).reduce((s,t)=>s+(t.depts[d]||0),0);
+  return`<tr><td>${esc(d)}</td><td><div class="bar"><i style="width:${c.length/a.length*100}%"></i></div><span class="note num">${c.length}/${a.length}</span></td><td class="r num">${c.filter(m=>m.diff!==0).length}</td><td>${hasP?`<div class="dbar"><i class="${net>0?'p':''}" style="width:${Math.abs(net)/maxAbs*120}px"></i><span class="num ${net<0?'bad':''}">${yen(net)}</span></div>`:'—'}</td><td class="r num">${hm(mins)}</td></tr>`}).join('');
+ $('#tWho').innerHTML='<tr><th>担当者</th><th class="r">入力品目</th><th class="r">作業時間</th><th class="r">1時間あたり</th></tr>'+F.map(f=>{const n=f.items.filter(x=>x.qty!==null).length,t=(T[f.who]||{}).total||0;
+  return`<tr><td>${esc(f.who)}</td><td class="r num">${n.toLocaleString()}</td><td class="r num">${hm(t)}</td><td class="r num">${t?Math.round(n/(t/60)).toLocaleString()+'品目':'—'}</td></tr>`}).join('');
+ const cur=$('#fd').value;$('#fd').innerHTML='<option value="">全部門</option>'+ds.map(d=>`<option${d===cur?' selected':''}>${esc(d)}</option>`).join('');
+ renderItems();
+};
+const renderItems=()=>{
+ const f=$('#flt').value,d=$('#fd').value,q=$('#q').value.trim().toLowerCase(),hasP=M.some(m=>m.price>0);
+ let rs=M.filter(m=>(!d||m.dept===d)&&(!q||(m.name+' '+m.sku+' '+m.code).toLowerCase().includes(q)));
+ rs=f==='diff'?rs.filter(m=>m.qty!==null&&m.diff!==0).sort((a,b)=>Math.abs(b.amt)-Math.abs(a.amt)||Math.abs(b.diff)-Math.abs(a.diff)):f==='dup'?rs.filter(m=>m.by.length>1):f==='todo'?rs.filter(m=>m.qty===null):rs;
+ $('#fltNote').textContent=f==='dup'?'同じ品目を2人以上が数えています。売場とバックヤードなど別の場所なら正常です。同じ棚を重複して数えていたら、片方のファイルを外してください。':`${rs.length.toLocaleString()}件`;
+ $('#tItems').innerHTML=rs.length?'<tr><th>品名</th><th>部門</th><th class="r">帳簿</th><th class="r">実数</th><th class="r">差異</th>'+(hasP?'<th class="r">差異金額</th>':'')+'<th>数えた人</th></tr>'+rs.slice(0,500).map(m=>
+  `<tr><td>${esc(m.name)}<br><span class="note">${esc(m.sku||m.code)}</span></td><td>${esc(m.dept)}</td><td class="r num">${m.book}</td><td class="r num">${m.qty===null?'—':m.qty}</td><td class="r num ${m.diff?'bad':m.diff===0?'ok':''}">${m.diff===null?'':(m.diff>0?'+':'')+m.diff}</td>${hasP?`<td class="r num">${m.qty===null||!m.price?'':yen(m.amt)}</td>`:''}<td class="note">${m.by.map(b=>`${esc(b.who)} ${b.q}`).join('、')}</td></tr>`).join('')+(rs.length>500?`<tr><td colspan="7" class="note">ほか${rs.length-500}件は確定CSVで確認してください</td></tr>`:''):'<tr><td class="note" style="padding:24px 0">該当する品目はありません</td></tr>';
+};
+$('#flt').onchange=renderItems;$('#fd').onchange=renderItems;$('#q').oninput=renderItems;
+const table=sep=>{const qq=v=>{v=String(v??'');return sep===','&&/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v.replace(/[\t\n]/g,' ')};
+ const out=[['部門','バーコード','品番','品名','単価','帳簿数','実数','差異','差異金額','数えた人','備考']];
+ for(const m of M)out.push([m.dept,m.code,m.sku,m.name,m.price||'',m.book,m.qty===null?'':m.qty,m.diff===null?'':m.diff,m.qty===null||!m.price?'':m.amt,m.by.map(b=>b.who+' '+b.q).join(' / '),m.qty===null?'未カウント':m.by.length>1?'複数人':'']);
+ return out.map(r=>r.map(qq).join(sep)).join('\r\n')};
+$('#dl').onclick=()=>{const d=new Date(),u=URL.createObjectURL(new Blob(['﻿'+table(',')],{type:'text/csv'})),a=document.createElement('a');
+ a.href=u;a.download=`棚卸し確定_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('保存しました','#msg2')};
+$('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(table('\t'));say('コピーしました。Excelの左上のセルに貼り付けてください','#msg2')}catch(e){say('コピーできませんでした','#msg2')}};
+let armed=false;$('#clr').onclick=e=>{if(!armed){armed=true;e.target.textContent='本当に消す（もう一度押す）';setTimeout(()=>{armed=false;e.target.textContent='取り込んだファイルを全部消す'},4000);return}
+ armed=false;F=[];save();e.target.textContent='取り込んだファイルを全部消す';say('');render()};
+render();
+}
+</script>
+</body>
+</html>

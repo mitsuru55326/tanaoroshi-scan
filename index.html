@@ -133,6 +133,7 @@ td.r,th.r{text-align:right;white-space:nowrap}
 <div class="lbl" style="margin-top:22px">いま入っている品目データ</div>
 <div id="dataSum" class="note"></div>
 <div class="row" style="margin-top:10px"><button id="clearCnt" class="danger">数量だけ全部消す</button></div>
+<p class="note" style="margin-top:22px">店長・PC用の<a href="admin.html">集計画面はこちら</a></p>
 </section>
 
 <section id="v-result" hidden>
@@ -143,9 +144,12 @@ td.r,th.r{text-align:right;white-space:nowrap}
 <select id="fdept"></select>
 </div>
 <div style="overflow-x:auto;margin-top:8px"><table id="resTbl"></table></div>
+<div class="lbl">担当者名（集計画面で誰の結果か分かるように）</div>
+<input id="who" placeholder="例：山田" autocomplete="name">
 <div class="lbl">取り出す</div>
 <div class="row">
-<button class="pri" id="dlBtn">CSVで保存（Excelで開ける）</button>
+<button class="pri" id="shareBtn">店長に送る（LINE・メールなど）</button>
+<button id="dlBtn">CSVで保存</button>
 <button id="copyBtn">Excel貼り付け用にコピー</button>
 </div>
 <div class="msg" id="msg2" role="status"></div>
@@ -164,7 +168,7 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=s=>String(s??'').replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/\s+/g,'').trim();
 const KEY='tana-v1';
-let S={items:[],counts:{},log:[],times:{},run:null,dept:'',plus1:false,sample:false};
+let S={items:[],counts:{},log:[],times:{},run:null,dept:'',plus1:false,sample:false,who:''};
 try{const v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&v.items)S=Object.assign(S,v)}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let byCode=new Map(),cur=null;
@@ -352,12 +356,19 @@ const renderResult=()=>{
 };
 $('#flt').onchange=renderResult;$('#fdept').onchange=e=>{e.target.dataset.v=e.target.value;renderResult()};
 const table=sep=>{const q=v=>{v=String(v??'');return sep===','&&/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v.replace(/[\t\n]/g,' ')};
- const out=[['部門','バーコード','品番','品名','単価','帳簿数','実数','差異','差異金額','備考']];
- for(const i of S.items){const c=has(i.id)?S.counts[i.id]:'';out.push([dOf(i),i.code,i.sku,i.name,+i.price||'',+i.book||0,c,c===''?'':c-(+i.book||0),c===''||!+i.price?'':(c-(+i.book||0))*i.price,i.added?'追加品':c===''?'未カウント':''])}
+ const out=[['部門','バーコード','品番','品名','単価','帳簿数','実数','差異','差異金額','備考','担当者','作業時間(分)']];
+ for(const i of S.items){const c=has(i.id)?S.counts[i.id]:'';out.push([dOf(i),i.code,i.sku,i.name,+i.price||'',+i.book||0,c,c===''?'':c-(+i.book||0),c===''||!+i.price?'':(c-(+i.book||0))*i.price,i.added?'追加品':c===''?'未カウント':'',S.who||'',Math.round(elapsed(dOf(i))/60000)])}
  return out.map(r=>r.map(q).join(sep)).join('\r\n')};
 $('#copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText(table('\t'));say('コピーしました。Excelの左上のセルに貼り付けてください','#msg2')}catch(e){say('コピーできませんでした','#msg2')}};
-$('#dlBtn').onclick=async()=>{const d=new Date(),ts=`${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
- try{const u=URL.createObjectURL(new Blob(['\uFEFF'+table(',')],{type:'text/csv'}));const a=document.createElement('a');a.href=u;a.download=`棚卸し結果_${ts}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('保存しました（ダウンロードフォルダ）','#msg2')}catch(e){say('保存できませんでした。「コピー」を使ってください','#msg2')}};
+$('#who').value=S.who||'';$('#who').oninput=e=>{S.who=e.target.value.trim();save()};
+const fname=()=>{const d=new Date();return`棚卸し_${S.who||'担当者未入力'}_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}_${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}.csv`};
+$('#shareBtn').onclick=async()=>{
+ if(!S.who){say('先に担当者名を入れてください','#msg2');$('#who').focus();return}
+ stopTimer();const f=new File(['\uFEFF'+table(',')],fname(),{type:'text/csv'});
+ try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:f.name});say('送りました','#msg2');return}}catch(e){if(e.name==='AbortError')return}
+ $('#dlBtn').click();say('この端末は直接送れないので保存しました。保存したファイルをLINEやメールで送ってください','#msg2')};
+$('#dlBtn').onclick=async()=>{const ts='';
+ try{const u=URL.createObjectURL(new Blob(['\uFEFF'+table(',')],{type:'text/csv'}));const a=document.createElement('a');a.href=u;a.download=fname();document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('保存しました（ダウンロードフォルダ）','#msg2')}catch(e){say('保存できませんでした。「コピー」を使ってください','#msg2')}};
 $('#mergeF').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
  try{const rows=parseText(decode(await f.arrayBuffer()).replace(/^﻿/,''));const h=rows[0].map(String);
   const ci=h.indexOf('バーコード'),si=h.indexOf('品番'),ni=h.indexOf('品名'),qi=h.indexOf('実数'),di=h.indexOf('部門');

@@ -28,6 +28,7 @@
 - 3人で分担したときは、各自がCSVを保存し、1台の「結果 → 他の端末の結果を合算する」でまとめます。
 
 ## ファイル構成
-- index.html：アプリ本体
+- index.html：スマホ用の棚卸しアプリ
+- admin.html：店長・PC用の集計画面（複数人の結果をまとめる）
 - manifest.webmanifest、sw.js、icon-*.png：ホーム画面への追加とオフライン動作用
 - lib/：バーコード読み取り（ZXing）とExcel読み込み（SheetJS）
